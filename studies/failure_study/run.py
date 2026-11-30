@@ -326,12 +326,16 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         fixes = (*FIXES, 'craft', 'craft_random')
     elif mode == 'thinking-contrastive':
         fixes = ('contrastive',)
+    elif mode == 'thinking-caption':
+        fixes = ('caption_first',)
     else:
         fixes = (None, *FIXES) if mode == 'all' else (None,)
     for fix in fixes:
         path = out / f'{variation}-{fix or "baseline"}.jsonl'
         conditions = CONDITIONS
-        if mode == 'thinking-contrastive':
+        if mode == 'thinking-caption':
+            conditions = ('clean', 'authority')
+        elif mode == 'thinking-contrastive':
             conditions = ('clean', 'craft_evidence')
         elif fix == 'contrastive':
             conditions = tuple(condition for condition in conditions if condition != 'no_image')

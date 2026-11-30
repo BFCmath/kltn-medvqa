@@ -9,14 +9,14 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
-    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive'], default='all')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive', 'thinking-caption'], default='all')
     parser.add_argument('--edits', type=Path)
     parser.add_argument('--label', choices=['letter-neutral'])
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
-    if args.mode in ('thinking-fixes', 'thinking-contrastive') and args.variation != '4b-thinking':
+    if args.mode in ('thinking-fixes', 'thinking-contrastive', 'thinking-caption') and args.variation != '4b-thinking':
         parser.error('Thinking fixes require Qwen Thinking')
     if args.label and args.mode != 'prefix-replay':
         parser.error('--label is available for prefix replay only')
@@ -32,6 +32,8 @@ def main():
         slug += '-' + args.mode
     if args.mode == 'thinking-contrastive':
         slug += '-contrastive'
+    if args.mode == 'thinking-caption':
+        slug += '-caption'
     if args.label == 'letter-neutral':
         slug = f'kltn-failure-{args.dataset}-{args.variation}-letter-neutral'
     if args.dataset == 'slake' and args.mode == 'all':

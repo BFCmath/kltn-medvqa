@@ -95,7 +95,7 @@ def score(folder, reference_folder=None):
             if row['qid'] in group:
                 raise ValueError(f'Duplicate item in {path}: {row["qid"]}')
             group[row['qid']] = row
-    if manifest.get('mode') in ('thinking-fixes', 'mcq-fix', 'thinking-contrastive'):
+    if manifest.get('mode') in ('thinking-fixes', 'mcq-fix', 'thinking-contrastive', 'thinking-caption'):
         if reference_folder is None:
             raise ValueError('Pass the matching baseline folder for the separate fix run')
         origin = json.loads((reference_folder / 'manifest.json').read_text())
