@@ -13,6 +13,8 @@ def main():
     parser.add_argument('--edits', type=Path)
     parser.add_argument('--label', choices=['letter-neutral'])
     args = parser.parse_args()
+    if len(slug) > 50:
+        parser.error(f'Kaggle kernel titles must be at most 50 characters: {slug}')
     root = Path(__file__).resolve().parents[2]
     if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
@@ -39,7 +41,8 @@ def main():
     if args.mode == 'thinking-caption':
         slug += '-caption'
     if args.mode == 'prefill-check':
-        slug += '-prefill-check'
+        suffix = '-prefill-check' if len(slug) + len('-prefill-check') <= 50 else '-check'
+        slug += suffix
     if args.label == 'letter-neutral':
         slug = f'kltn-failure-{args.dataset}-{args.variation}-letter-neutral'
     if args.dataset == 'slake' and args.mode == 'all':
