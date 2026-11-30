@@ -182,3 +182,36 @@ def contrastive_tokens(model, visual, no_image, max_tokens, stops):
         append(visual, token)
         append(no_image, token)
     return output
+
+
+def contrastive_tokens_cached(model, visual, no_image, max_tokens, stops):
+    """Keep separate Qwen3-VL KV caches and rotary positions for the two arms."""
+    import torch
+
+    good = model(**visual, use_cache=True, logits_to_keep=1)
+    bad = model(**no_image, use_cache=True, logits_to_keep=1)
+    good_delta, bad_delta = good.rope_deltas, bad.rope_deltas
+    visual_length, text_length = visual.input_ids.size(1), no_image.input_ids.size(1)
+    del visual, no_image
+
+    def advance(previous, delta, position, token):
+        cache_position = token.new_tensor([position])
+        position_ids = (delta + position).unsqueeze(0).expand(3, -1, -1)
+        return model(input_ids=token, past_key_values=previous.past_key_values, use_cache=True,
+                     cache_position=cache_position, position_ids=position_ids, logits_to_keep=1)
+
+    output = []
+    for step in range(max_tokens):
+        visual_logits = good.logits[:, -1].float()
+        text_logits = bad.logits[:, -1].float()
+        plausible = visual_logits >= visual_logits.amax(dim=-1, keepdim=True) + math.log(0.1)
+        scores = (2.0 * visual_logits - text_logits).masked_fill(~plausible, -torch.inf)
+        if not torch.isfinite(scores).any():
+            raise RuntimeError('Non-finite image/no-image contrastive scores')
+        token = scores.argmax(dim=-1, keepdim=True)
+        output.append(token.item())
+        if output[-1] in stops or step + 1 == max_tokens:
+            break
+        good = advance(good, good_delta, visual_length + step, token)
+        bad = advance(bad, bad_delta, text_length + step, token)
+    return output

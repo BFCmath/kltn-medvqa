@@ -230,7 +230,8 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         stops = model.generation_config.eos_token_id
         stops = stops if isinstance(stops, list) else [stops]
         if fix == 'contrastive':
-            output = contrastive_tokens(model, inputs, prepare(prompt, None, prefix), max_tokens, stops)
+            decode = contrastive_tokens_cached if thinking else contrastive_tokens
+            output = decode(model, inputs, prepare(prompt, None, prefix), max_tokens, stops)
         else:
             intervention = intervene(layers, num_heads, craft=controls.get(fix, ()) if fix in ('craft', 'craft_random') else (),
                                      damping=controls.get(fix, ()) if fix in ('hdas', 'hdas_random') else (),
@@ -323,12 +324,16 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         fixes = (None, *(fix for fix in INTERNAL_FIXES if fix not in ('hdas', 'hdas_random') or damping))
     elif mode == 'thinking-fixes':
         fixes = (*FIXES, 'craft', 'craft_random')
+    elif mode == 'thinking-contrastive':
+        fixes = ('contrastive',)
     else:
         fixes = (None, *FIXES) if mode == 'all' else (None,)
     for fix in fixes:
         path = out / f'{variation}-{fix or "baseline"}.jsonl'
         conditions = CONDITIONS
-        if fix == 'contrastive':
+        if mode == 'thinking-contrastive':
+            conditions = ('clean', 'craft_evidence')
+        elif fix == 'contrastive':
             conditions = tuple(condition for condition in conditions if condition != 'no_image')
         elif mode == 'thinking-fixes':
             conditions = ('clean', 'craft_evidence')
