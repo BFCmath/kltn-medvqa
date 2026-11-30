@@ -271,7 +271,8 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
     began = time.monotonic()
     if is_mcq:
         from io import BytesIO
-        with (out / f'{variation}-baseline.jsonl').open('w') as stream:
+        mcq_fix = 'image_first' if mode == 'mcq-fix' else None
+        with (out / f'{variation}-{mcq_fix or "baseline"}.jsonl').open('w') as stream:
             for i, row in enumerate(cohort, 1):
                 if dataset == 'medframe':
                     visual = []
@@ -285,17 +286,21 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
                         visual = source.convert('RGB')
                     gold = row['answer'].split('.')[0].strip()
                 system, prompt = mcq_prompt(row, dataset)
-                for condition, image in [('clean', visual), ('no_image', None)]:
+                if mcq_fix:
+                    prompt = ('Look at the two CT panels first. Compare the original image with the '
+                              'edited image before considering the answer choices.\n\n' + prompt)
+                arms = [('clean', visual)] if mcq_fix else [('clean', visual), ('no_image', None)]
+                for condition, image in arms:
                     result = generate(prompt, image, system=system)
                     answer_text = result['completion'].rpartition('</think>')[2]
                     result['answer'] = parse_mcq(answer_text, dataset, row['options'])
                     record = dict(result, qid=row['qid'], image_id=row['img_name'], question=row['question'],
-                                  gold=gold, condition=condition, variation=variation, fix=None, cue=None,
+                                  gold=gold, condition=condition, variation=variation, fix=mcq_fix, cue=None,
                                   options=row['options'], prompt=prompt, system=system,
                                   source=row.get('source'), frames=row.get('frames'))
                     stream.write(json.dumps(record, ensure_ascii=False) + '\n')
                     stream.flush()
-                print(f'baseline {i}/{len(cohort)} elapsed={time.monotonic()-began:.0f}s', flush=True)
+                print(f'{mcq_fix or "baseline"} {i}/{len(cohort)} elapsed={time.monotonic()-began:.0f}s', flush=True)
         if dataset == 'medframe' and media:
             media.close()
         manifest['complete'] = True

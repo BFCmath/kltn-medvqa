@@ -9,7 +9,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
-    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay'], default='all')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix'], default='all')
     parser.add_argument('--edits', type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
@@ -17,13 +17,15 @@ def main():
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
     if args.mode == 'thinking-fixes' and args.variation != '4b-thinking':
         parser.error('Thinking fixes require Qwen Thinking')
+    if args.mode == 'mcq-fix' and args.dataset != 'drvd':
+        parser.error('The multiple-choice fix currently targets DrVD-Bench CT panels')
     if args.mode == 'prefix-replay' and (args.dataset != 'vqarad' or args.variation != '4b-thinking' or not args.edits):
         parser.error('Prefix replay requires VQA-RAD Qwen Thinking and a reviewed --edits JSONL')
     edits = [json.loads(line) for line in args.edits.read_text().splitlines() if line.strip()] if args.edits else []
     if args.mode == 'prefix-replay' and not edits:
         parser.error('No reviewed edits to replay')
     slug = f'kltn-failure-{args.dataset}-{args.variation}'
-    if args.mode in ('internals', 'thinking-fixes', 'prefix-replay'):
+    if args.mode in ('internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix'):
         slug += '-' + args.mode
     if args.dataset == 'slake' and args.mode == 'all':
         slug += '-prompting'
