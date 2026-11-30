@@ -127,7 +127,9 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
     elif dataset == 'medframe':
         from zipfile import ZipFile
         data = mounted('medframe-cohort.json')
-        media = ZipFile(data.with_name('medframe-frames.zip'))
+        archive = data.with_name('medframe-frames.zip')
+        media = ZipFile(archive) if archive.is_file() else None
+        frames_dir = data.with_name('medframe-frames')
         staged = json.loads(data.read_text())
         if staged['seed'] != SEED or len(staged['items']) != SAMPLE_SIZE:
             raise ValueError('Incorrect staged MedFrameQA cohort')
@@ -274,7 +276,8 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
                 if dataset == 'medframe':
                     visual = []
                     for name in row['frames']:
-                        with Image.open(BytesIO(media.read(name))) as frame:
+                        item = BytesIO(media.read(name)) if media else frames_dir / name
+                        with Image.open(item) as frame:
                             visual.append(frame.convert('RGB'))
                     gold = row['answer']
                 else:
@@ -293,7 +296,7 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
                     stream.write(json.dumps(record, ensure_ascii=False) + '\n')
                     stream.flush()
                 print(f'baseline {i}/{len(cohort)} elapsed={time.monotonic()-began:.0f}s', flush=True)
-        if dataset == 'medframe':
+        if dataset == 'medframe' and media:
             media.close()
         manifest['complete'] = True
         manifest_path.write_text(json.dumps(manifest, indent=2))
