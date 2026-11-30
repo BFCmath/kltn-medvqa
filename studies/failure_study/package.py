@@ -13,8 +13,6 @@ def main():
     parser.add_argument('--edits', type=Path)
     parser.add_argument('--label', choices=['letter-neutral'])
     args = parser.parse_args()
-    if len(slug) > 50:
-        parser.error(f'Kaggle kernel titles must be at most 50 characters: {slug}')
     root = Path(__file__).resolve().parents[2]
     if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
@@ -47,6 +45,8 @@ def main():
         slug = f'kltn-failure-{args.dataset}-{args.variation}-letter-neutral'
     if args.dataset == 'slake' and args.mode == 'all':
         slug += '-prompting'
+    if len(slug) > 50:
+        parser.error(f'Kaggle kernel titles must be at most 50 characters: {slug}')
     folder = root / 'kaggle' / 'experiments' / slug
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(__file__).parent
