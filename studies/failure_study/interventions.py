@@ -157,11 +157,6 @@ def calibrate_instruct(cohort, data, image_dir, layers, num_heads, generate, pre
                                'calibration_qid': [row['qid'] for row in calibration], 'hdas_layers': list(late)}
 
 
-@contextlib.contextmanager
-def no_context():
-    yield
-
-
 def contrastive_tokens(model, visual, no_image, max_tokens, stops):
     """Image-present vs image-absent contrastive decoding with shared output history."""
     import torch

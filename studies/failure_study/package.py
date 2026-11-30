@@ -9,24 +9,31 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
-    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes'], default='all')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay'], default='all')
+    parser.add_argument('--edits', type=Path)
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
     if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
     if args.mode == 'thinking-fixes' and args.variation != '4b-thinking':
         parser.error('Thinking fixes require Qwen Thinking')
+    if args.mode == 'prefix-replay' and (args.dataset != 'vqarad' or args.variation != '4b-thinking' or not args.edits):
+        parser.error('Prefix replay requires VQA-RAD Qwen Thinking and a reviewed --edits JSONL')
+    edits = [json.loads(line) for line in args.edits.read_text().splitlines() if line.strip()] if args.edits else []
+    if args.mode == 'prefix-replay' and not edits:
+        parser.error('No reviewed edits to replay')
     slug = f'kltn-failure-{args.dataset}-{args.variation}'
-    if args.mode in ('internals', 'thinking-fixes'):
+    if args.mode in ('internals', 'thinking-fixes', 'prefix-replay'):
         slug += '-' + args.mode
     folder = root / 'kaggle' / 'experiments' / slug
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(__file__).parent
     runner = (source / 'run.py').read_text()
     interventions = (source / 'interventions.py').read_text()
-    invocation = f'main({args.variation!r}, dataset={args.dataset!r}, mode={args.mode!r})'
+    invocation = f'main({args.variation!r}, dataset={args.dataset!r}, mode={args.mode!r}, edits={edits!r})'
     multiple_choice = (source / 'multiple_choice.py').read_text()
-    (folder / 'main.py').write_text('\n\n'.join((runner, interventions, multiple_choice, invocation)) + '\n')
+    prefix_replay = (source / 'prefix_replay.py').read_text()
+    (folder / 'main.py').write_text('\n\n'.join((runner, interventions, multiple_choice, prefix_replay, invocation)) + '\n')
     datasets = [{
         'vqarad': 'phandai/vqa-rad-craft', 'slake': 'nguyenan301/slake-medical-vqa',
         'drvd': 'tianhongzhou/drvd-bench', 'medframe': 'phandai/kltn-medframeqa-seed0',

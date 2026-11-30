@@ -99,7 +99,7 @@ def mounted(name):
     return matches[0]
 
 
-def main(variation, *, dataset="vqarad", mode="all"):
+def main(variation, *, dataset="vqarad", mode="all", edits=()):
     import subprocess
     if 'intervene' not in globals():
         raise RuntimeError('Use package.py to bundle the intervention helpers')
@@ -235,6 +235,13 @@ def main(variation, *, dataset="vqarad", mode="all"):
         stream.flush()
         return record
 
+    if mode == 'prefix-replay':
+        run_prefix_study(edits, cohort, image_dir, processor, generate,
+                         out / f'{variation}-prefix-replay.jsonl', variation)
+        manifest['reviewed_edit_n'] = len(edits)
+        manifest['complete'] = True
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        return
     began = time.monotonic()
     if is_mcq:
         from io import BytesIO
