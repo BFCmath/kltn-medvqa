@@ -7,7 +7,7 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma'])
+    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
     parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix'], default='all')
     parser.add_argument('--edits', type=Path)
@@ -47,6 +47,8 @@ def main():
         datasets.append('phandai/kltn-medvlm-r1-checkpoint')
     elif args.variation == 'medgemma':
         datasets.append('yelloworld/medgemma-1-5-4b-offline')
+    elif args.variation == 'biomed-qwen2':
+        datasets.append('hcmuser/kltn-biomed-qwen2-vl-2b')
     else:
         models.append(f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1')
     metadata = dict(id=f'replace-me/{slug}', title=slug, code_file='main.py', language='python',

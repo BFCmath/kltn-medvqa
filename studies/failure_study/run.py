@@ -142,8 +142,9 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         data = mounted('vqa_rad_closed_all.csv')
         eligible, cohort = read_cohort(data)
         image_dir = data.parent / 'VQA_RAD_Image_Folder'
-    if variation == 'medvlm-r1':
-        model_root = mounted('hf-source.json').parent
+    if variation in ('medvlm-r1', 'biomed-qwen2'):
+        marker = 'hf-source.json' if variation == 'medvlm-r1' else 'biomed-source.json'
+        model_root = mounted(marker).parent
         model_class = Qwen2VLForConditionalGeneration
     elif variation == 'medgemma':
         model_root = Path('/kaggle/input')
