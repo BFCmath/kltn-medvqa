@@ -16,8 +16,10 @@ def main():
     root = Path(__file__).resolve().parents[2]
     if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
         parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
-    if args.mode in ('thinking-fixes', 'thinking-contrastive', 'thinking-caption') and args.variation != '4b-thinking':
-        parser.error('Thinking fixes require Qwen Thinking')
+    if args.mode in ('thinking-fixes', 'thinking-caption') and args.variation != '4b-thinking':
+        parser.error('The attention and prompting modes require Qwen Thinking')
+    if args.mode == 'thinking-contrastive' and args.variation not in ('4b-thinking', 'pmcvqa-qwen3'):
+        parser.error('Cached Thinking contrastive decoding requires a staged Qwen3-VL Thinking checkpoint')
     if args.label and args.mode != 'prefix-replay':
         parser.error('--label is available for prefix replay only')
     if args.mode == 'medical-core' and (args.dataset != 'vqarad' or args.variation != 'pmcvqa-qwen3-grpo'):
@@ -26,7 +28,7 @@ def main():
         parser.error('Prefill diagnostics currently target the VQA-RAD prompts')
     if args.mode == 'mcq-fix' and args.dataset != 'drvd':
         parser.error('The multiple-choice fix currently targets DrVD-Bench CT panels')
-    if args.mode == 'prefix-replay' and (args.dataset not in ('vqarad', 'drvd') or args.variation != '4b-thinking' or not args.edits):
+    if args.mode == 'prefix-replay' and (args.dataset not in ('vqarad', 'drvd') or args.variation not in ('4b-thinking', 'pmcvqa-qwen3') or not args.edits):
         parser.error('Prefix replay requires Qwen Thinking, VQA-RAD or DrVD-Bench, and a reviewed --edits JSONL')
     edits = [json.loads(line) for line in args.edits.read_text().splitlines() if line.strip()] if args.edits else []
     if args.mode == 'prefix-replay' and not edits:
