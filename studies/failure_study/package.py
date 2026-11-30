@@ -25,6 +25,8 @@ def main():
     slug = f'kltn-failure-{args.dataset}-{args.variation}'
     if args.mode in ('internals', 'thinking-fixes', 'prefix-replay'):
         slug += '-' + args.mode
+    if args.dataset == 'slake' and args.mode == 'all':
+        slug += '-prompting'
     folder = root / 'kaggle' / 'experiments' / slug
     folder.mkdir(parents=True, exist_ok=True)
     source = Path(__file__).parent
@@ -42,7 +44,7 @@ def main():
     if args.variation == 'medvlm-r1':
         datasets.append('phandai/kltn-medvlm-r1-checkpoint')
     elif args.variation == 'medgemma':
-        models.append('asmahwimli/googlemedgemma-1-5-4b-it/transformers/default/1')
+        datasets.append('yelloworld/medgemma-1-5-4b-offline')
     else:
         models.append(f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1')
     metadata = dict(id=f'replace-me/{slug}', title=slug, code_file='main.py', language='python',
