@@ -39,8 +39,9 @@ def run_prefix_study(edited, cohort, image_dir, processor, generate, output, var
             edits = {'original': original, 'paraphrase': paraphrase, 'counterfactual': counterfactual}
             for arm, trace in edits.items():
                 prompts = {'re_prompt': f'Evidence: {trace}\n\n{clean_prompt}', 'prefix': clean_prompt}
-                if arm == 'original':
-                    prefix = edit['original_prefix_tokens']
+                original_tokens = edit.get('original_prefix_tokens')
+                if arm == 'original' and original_tokens:
+                    prefix = original_tokens
                     decoded = processor.tokenizer.decode(prefix, skip_special_tokens=False)
                     text, closing, tail = decoded.rpartition('</think>')
                     if not closing or text.strip() != original or tail.strip():
@@ -57,7 +58,8 @@ def run_prefix_study(edited, cohort, image_dir, processor, generate, output, var
                         record = dict(result, dataset=dataset, variation=variation, qid=qid,
                                       image_id=row['img_name'], question=row['question'], gold=gold,
                                       arm=arm_type, edit=arm, image_present=has_image, prompt=prompt,
-                                      injected_trace=trace, baseline_answer=edit['baseline_answer'],
+                                      injected_trace=trace, native_original_replay=bool(original_tokens),
+                                      baseline_answer=edit['baseline_answer'],
                                       implied_answer=implied_answer, edited_attribute=edit['attribute'])
                         stream.write(json.dumps(record, ensure_ascii=False) + '\n')
                         stream.flush()
