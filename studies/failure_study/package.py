@@ -25,8 +25,10 @@ def main():
     if args.mode == 'prefix-replay' and not edits:
         parser.error('No reviewed edits to replay')
     slug = f'kltn-failure-{args.dataset}-{args.variation}'
-    if args.mode in ('internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive'):
+    if args.mode in ('internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix'):
         slug += '-' + args.mode
+    if args.mode == 'thinking-contrastive':
+        slug += '-contrastive'
     if args.dataset == 'slake' and args.mode == 'all':
         slug += '-prompting'
     folder = root / 'kaggle' / 'experiments' / slug
