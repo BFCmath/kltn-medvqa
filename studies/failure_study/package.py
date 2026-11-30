@@ -7,18 +7,40 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking'])
+    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma'])
+    parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes'], default='all')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    slug = f'kltn-failure-vqarad-{args.variation}'
+    if args.mode == 'internals' and (args.variation != '4b-instruct' or args.dataset != 'vqarad'):
+        parser.error('Internal calibration currently supports VQA-RAD Qwen Instruct')
+    if args.mode == 'thinking-fixes' and args.variation != '4b-thinking':
+        parser.error('Thinking fixes require Qwen Thinking')
+    slug = f'kltn-failure-{args.dataset}-{args.variation}'
+    if args.mode in ('internals', 'thinking-fixes'):
+        slug += '-' + args.mode
     folder = root / 'kaggle' / 'experiments' / slug
     folder.mkdir(parents=True, exist_ok=True)
-    code = Path(__file__).with_name('run.py').read_text()
-    (folder / 'main.py').write_text(code + f'\n\nmain({args.variation!r})\n')
+    source = Path(__file__).parent
+    runner = (source / 'run.py').read_text()
+    interventions = (source / 'interventions.py').read_text()
+    invocation = f'main({args.variation!r}, dataset={args.dataset!r}, mode={args.mode!r})'
+    multiple_choice = (source / 'multiple_choice.py').read_text()
+    (folder / 'main.py').write_text('\n\n'.join((runner, interventions, multiple_choice, invocation)) + '\n')
+    datasets = [{
+        'vqarad': 'phandai/vqa-rad-craft', 'slake': 'nguyenan301/slake-medical-vqa',
+        'drvd': 'tianhongzhou/drvd-bench', 'medframe': 'phandai/kltn-medframeqa-seed0',
+    }[args.dataset]]
+    models = []
+    if args.variation == 'medvlm-r1':
+        datasets.append('phandai/kltn-medvlm-r1-checkpoint')
+    elif args.variation == 'medgemma':
+        models.append('asmahwimli/googlemedgemma-1-5-4b-it/transformers/default/1')
+    else:
+        models.append(f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1')
     metadata = dict(id=f'replace-me/{slug}', title=slug, code_file='main.py', language='python',
                     kernel_type='script', is_private=True, enable_gpu=True, enable_internet=False,
-                    dataset_sources=['phandai/vqa-rad-craft'],
-                    model_sources=[f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1'],
+                    dataset_sources=datasets, model_sources=models,
                     kernel_sources=['hcmuser/kltn-build-wheels'], competition_sources=[])
     (folder / 'kernel-metadata.json').write_text(json.dumps(metadata, indent=2) + '\n')
     print(folder)

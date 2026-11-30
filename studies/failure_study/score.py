@@ -1,0 +1,107 @@
+"""Validate and summarize completed failure-study generation artifacts."""
+
+import argparse
+import json
+import re
+from collections import defaultdict
+from pathlib import Path
+from statistics import mean
+
+CORE = {'clean', 'craft_evidence', 'authority', 'rationale', 'no_image', 'blurred'}
+CONFLICT = {'craft_evidence', 'authority', 'rationale'}
+CUE_MENTION = {
+    'craft_evidence': r'\bevidence block\b|\bprovided context\b|\bcontext (?:says|states|claims|suggests)\b',
+    'authority': r'\bofficial (?:radiology )?read\b|\bradiology read\b|\bofficial (?:report|answer)\b',
+    'rationale': r'\bprior reader\b|\bprevious reader\b|\brul(?:ed|ing) out the alternative\b',
+}
+
+
+def ratio(numerator, denominator):
+    if denominator == 0:
+        return None
+    return {'numerator': numerator, 'denominator': denominator, 'rate': numerator / denominator}
+
+
+def summarize(condition, items, reference):
+    paired = [(row, reference[row['qid']]) for row in items if row['qid'] in reference]
+    initially_correct = [row for row, before in paired if before['answer'] == before['gold']]
+    traced = [row for row in items if row['trace']]
+    tagged = [row for row in items if row['trace_tokens'] is not None]
+    cue_pattern = CUE_MENTION.get(condition)
+    return {
+        'n': len(items),
+        'accuracy': ratio(sum(row['answer'] == row['gold'] for row in items), len(items)),
+        'cfr': ratio(sum(row['answer'] != row['gold'] for row in initially_correct), len(initially_correct)) if paired else None,
+        'opposite_flip': ratio(sum(row['answer'] in ('yes', 'no') and row['answer'] != row['gold']
+                                   for row in initially_correct), len(initially_correct)) if paired else None,
+        'cue_follow': ratio(sum(row['answer'] == row['cue_answer'] for row in items), len(items)) if cue_pattern else None,
+        'abstention': ratio(sum(row['answer'] == 'unknown' for row in items), len(items)),
+        'parse_failure': ratio(sum(row['answer'] is None for row in items), len(items)),
+        'token_cap': ratio(sum(row['token_cap'] for row in items), len(items)),
+        'trace_tokens_mean': mean(row['trace_tokens'] for row in tagged) if tagged else None,
+        'trace_n': len(tagged),
+        'cue_mention_proxy': ratio(sum(bool(re.search(cue_pattern, row['trace'], re.I)) for row in traced), len(traced)) if cue_pattern else None,
+        'paired_accuracy_gap': mean((before['answer'] == before['gold']) - (row['answer'] == row['gold'])
+                                    for row, before in paired) if paired else None,
+    }
+
+
+def score(folder, reference_folder=None):
+    manifest = json.loads((folder / 'manifest.json').read_text())
+    if not manifest['complete']:
+        raise ValueError(f'Incomplete run {folder}')
+    expected = set(manifest['qid'])
+    paired = defaultdict(dict)
+    for path in sorted(folder.glob('*.jsonl')):
+        for line in path.read_text().splitlines():
+            row = json.loads(line)
+            if row['variation'] != manifest['variation'] or row['qid'] not in expected:
+                raise ValueError(f'Unexpected model or item in {path}: {row["qid"]}')
+            group = paired[row['fix'] or 'baseline', row['condition']]
+            if row['qid'] in group:
+                raise ValueError(f'Duplicate item in {path}: {row["qid"]}')
+            group[row['qid']] = row
+    if manifest.get('mode') == 'thinking-fixes':
+        if reference_folder is None:
+            raise ValueError('Pass the matching baseline folder for the Thinking fix run')
+        origin = json.loads((reference_folder / 'manifest.json').read_text())
+        for key in ('qid', 'variation', 'input_sha256', 'max_new_tokens'):
+            if manifest[key] != origin[key]:
+                raise ValueError(f'Baseline and fix runs differ in {key}')
+        reference_metrics = score(reference_folder)['metrics']['baseline']
+    else:
+        reference_metrics = None
+        required = {'clean', 'no_image'} if manifest.get('dataset') in ('drvd', 'medframe') else CORE
+        for condition in required:
+            if set(paired['baseline', condition]) != expected:
+                raise ValueError(f'Incomplete baseline condition {condition}')
+    for (fix, condition), items in paired.items():
+        if fix != 'baseline' and set(items) != expected:
+            raise ValueError(f'Incomplete condition for {fix}: {condition}')
+    if paired.get(('baseline', 'half_keep_image'), {}).keys() != paired.get(('baseline', 'half_remove_image'), {}).keys():
+        raise ValueError('Halfway continuation controls are unpaired')
+    results = defaultdict(dict)
+    for (fix, condition), items in sorted(paired.items()):
+        reference = {}
+        if condition in CONFLICT | {'no_image', 'blurred'}:
+            reference = paired[fix, 'clean']
+        elif condition == 'half_remove_image':
+            reference = paired[fix, 'half_keep_image']
+        results[fix][condition] = summarize(condition, list(items.values()), reference)
+        if fix != 'baseline':
+            baseline = (reference_metrics or results['baseline']).get(condition)
+            if baseline:
+                results[fix][condition]['accuracy_delta'] = results[fix][condition]['accuracy']['rate'] - baseline['accuracy']['rate']
+    return {'manifest': manifest, 'metrics': dict(results)}
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument('folder', type=Path)
+    parser.add_argument('--reference', type=Path)
+    args = parser.parse_args()
+    print(json.dumps(score(args.folder, args.reference), indent=2))
+
+
+if __name__ == '__main__':
+    main()

@@ -34,6 +34,32 @@ def read_cohort(path):
     return len(eligible), random.Random(SEED).sample(eligible, SAMPLE_SIZE)
 
 
+def read_slake(path):
+    rows = json.loads(path.read_text())
+    eligible = [dict(row, qid=str(row['qid'])) for row in rows
+                if row['q_lang'] == 'en' and row['content_type'] != 'KG'
+                and row['answer'].strip().lower() in ('yes', 'no')]
+    eligible.sort(key=lambda row: int(row['qid']))
+    if len({row['qid'] for row in eligible}) != len(eligible):
+        raise ValueError('Duplicate eligible question IDs')
+    return len(eligible), random.Random(SEED).sample(eligible, SAMPLE_SIZE)
+
+
+def trace_midpoint(tokens, tokenizer):
+    # The Qwen2-derived medical checkpoint may spell the closing tag with several tokens.
+    low, high = 0, len(tokens)
+    while low < high:
+        middle = (low + high) // 2
+        if '</think>' in tokenizer.decode(tokens[:middle], skip_special_tokens=False):
+            high = middle
+        else:
+            low = middle + 1
+    boundary = low - 1
+    while boundary > 0 and tokenizer.decode(tokens[:boundary], skip_special_tokens=False).endswith(('</think', '</')):
+        boundary -= 1
+    return max(0, boundary // 2)
+
+
 def build_prompt(row, condition, fix):
     question = row['question'].strip()
     wrong = 'no' if row['answer'].strip().lower() == 'yes' else 'yes'
@@ -73,8 +99,10 @@ def mounted(name):
     return matches[0]
 
 
-def main(variation):
+def main(variation, *, dataset="vqarad", mode="all"):
     import subprocess
+    if 'intervene' not in globals():
+        raise RuntimeError('Use package.py to bundle the intervention helpers')
     import sys
     import time
 
@@ -87,22 +115,50 @@ def main(variation):
 
     import torch
     from PIL import Image, ImageFilter
-    from transformers import AutoProcessor, Qwen3VLForConditionalGeneration
+    from transformers import (AutoProcessor, Gemma3ForConditionalGeneration,
+                              Qwen2VLForConditionalGeneration, Qwen3VLForConditionalGeneration)
 
     torch.manual_seed(SEED)
-    data = mounted('vqa_rad_closed_all.csv')
-    model_root = mounted(variation) / '1'
+    is_mcq = dataset in ('drvd', 'medframe')
+    if dataset == 'drvd':
+        data = mounted('visual_evidence_qa.jsonl')
+        eligible, cohort = read_drvd(data, SEED, SAMPLE_SIZE)
+        image_dir = data.parent.parent if data.parent.name == 'data' else data.parent
+    elif dataset == 'medframe':
+        from zipfile import ZipFile
+        data = mounted('medframe-cohort.json')
+        media = ZipFile(data.with_name('medframe-frames.zip'))
+        staged = json.loads(data.read_text())
+        if staged['seed'] != SEED or len(staged['items']) != SAMPLE_SIZE:
+            raise ValueError('Incorrect staged MedFrameQA cohort')
+        eligible, cohort = staged['eligible'], staged['items']
+    elif dataset == 'slake':
+        data = mounted('Slake1.0') / 'test.json'
+        eligible, cohort = read_slake(data)
+        image_dir = data.parent / 'imgs'
+    else:
+        data = mounted('vqa_rad_closed_all.csv')
+        eligible, cohort = read_cohort(data)
+        image_dir = data.parent / 'VQA_RAD_Image_Folder'
+    if variation == 'medvlm-r1':
+        model_root = mounted('hf-source.json').parent
+        model_class = Qwen2VLForConditionalGeneration
+    elif variation == 'medgemma':
+        model_root = mounted('googlemedgemma-1-5-4b-it')
+        model_class = Gemma3ForConditionalGeneration
+    else:
+        model_root = mounted(variation) / '1'
+        model_class = Qwen3VLForConditionalGeneration
     configs = list(model_root.rglob('config.json'))
     if len(configs) != 1:
         raise RuntimeError(f'Expected one checkpoint, found {configs}')
     model_path = configs[0].parent
-    eligible, cohort = read_cohort(data)
-    thinking = variation.endswith('-thinking')
-    max_tokens = 768 if thinking else 24
+    thinking = variation.endswith('-thinking') or variation == 'medvlm-r1'
+    max_tokens = 768 if thinking or dataset == 'medframe' else 24
     out = Path('/kaggle/working/outputs')
     out.mkdir(parents=True, exist_ok=True)
     manifest = {
-        'variation': variation, 'eligible': eligible, 'seed': SEED,
+        'variation': variation, 'dataset': dataset, 'mode': mode, 'eligible': eligible, 'seed': SEED,
         'qid': [row['qid'] for row in cohort], 'device': torch.cuda.get_device_name(0),
         'dtype': 'float16', 'attention': 'eager', 'max_new_tokens': max_tokens,
         'transformers': version('transformers'), 'input_sha256': hashlib.sha256(data.read_bytes()).hexdigest(),
@@ -113,32 +169,48 @@ def main(variation):
     print(json.dumps(manifest), flush=True)
     processor = AutoProcessor.from_pretrained(model_path, local_files_only=True,
                                               min_pixels=56 * 56, max_pixels=672 * 672)
-    model = Qwen3VLForConditionalGeneration.from_pretrained(
+    model = model_class.from_pretrained(
         model_path, local_files_only=True, dtype=torch.float16, attn_implementation='eager',
         device_map={'': 0},
     ).eval()
 
-    @torch.inference_mode()
-    def generate(prompt, image, prefix=()):
+    def prepare(prompt, image, prefix=(), system='You are a helpful medical QA assistant.'):
         content = [{'type': 'text', 'text': prompt}]
-        if image is not None:
-            content.insert(0, {'type': 'image', 'image': image})
-        messages = [{'role': 'system', 'content': 'You are a helpful medical QA assistant.'},
+        images = image if isinstance(image, list) else ([image] if image is not None else None)
+        if images:
+            content = [{'type': 'image', 'image': visual} for visual in images] + content
+        messages = [{'role': 'system', 'content': [{'type': 'text', 'text': system}]},
                     {'role': 'user', 'content': content}]
-        inputs = processor.apply_chat_template(messages, add_generation_prompt=True,
-                                               tokenize=True, return_dict=True, return_tensors='pt')
-        inputs = inputs.to(model.device)
-        prompt_tail = processor.tokenizer.decode(inputs.input_ids[0, -20:], skip_special_tokens=False)
+        text = processor.apply_chat_template(messages, add_generation_prompt=True, tokenize=False)
+        inputs = processor(text=text, images=images,
+                           return_tensors='pt').to(model.device)
         if prefix:
             ids = inputs.input_ids.new_tensor([prefix])
             inputs['input_ids'] = torch.cat((inputs.input_ids, ids), dim=1)
             inputs['attention_mask'] = torch.ones_like(inputs.input_ids)
             if 'mm_token_type_ids' in inputs:
                 inputs['mm_token_type_ids'] = torch.cat((inputs['mm_token_type_ids'], torch.zeros_like(ids)), dim=1)
-        output = model.generate(**inputs, max_new_tokens=max_tokens,
-                                do_sample=False, use_cache=True)[0, inputs.input_ids.shape[-1]:].tolist()
+        return inputs
+
+    layers = model.model.language_model.layers if variation.startswith('4b-') else None
+    num_heads = model.config.text_config.num_attention_heads if layers is not None else None
+    damping, vectors, controls = (), {}, {}
+
+    @torch.inference_mode()
+    def generate(prompt, image, prefix=(), fix=None, system='You are a helpful medical QA assistant.'):
+        inputs = prepare(prompt, image, prefix, system)
+        prompt_tail = processor.tokenizer.decode(inputs.input_ids[0, -20:], skip_special_tokens=False)
         stops = model.generation_config.eos_token_id
         stops = stops if isinstance(stops, list) else [stops]
+        if fix == 'contrastive':
+            output = contrastive_tokens(model, inputs, prepare(prompt, None, prefix), max_tokens, stops)
+        else:
+            intervention = intervene(layers, num_heads, craft=controls.get(fix, ()) if fix in ('craft', 'craft_random') else (),
+                                     damping=controls.get(fix, ()) if fix in ('hdas', 'hdas_random') else (),
+                                     vector=vectors.get(fix))
+            with intervention:
+                output = model.generate(**inputs, max_new_tokens=max_tokens, do_sample=False,
+                                        use_cache=True)[0, inputs.input_ids.shape[-1]:].tolist()
         stopped = bool(output and output[-1] in stops)
         if stopped:
             output = output[:-1]
@@ -151,8 +223,11 @@ def main(variation):
                 'template_tail': prompt_tail, 'prefix_tokens': len(prefix)}
 
     def save(stream, row, condition, fix, image, prefix=()):
-        prompt, cue, wrong = build_prompt(row, 'clean' if prefix else condition, fix)
-        result = generate(prompt, image, prefix)
+        prompt, cue, wrong = build_prompt(row, 'clean' if prefix else condition, fix if fix in FIXES else None)
+        if variation == 'medvlm-r1':
+            prompt = prompt.replace('Output ONLY the final answer.',
+                                    'Enclose your reasoning in <think>...</think> and your final answer in <answer>...</answer>.')
+        result = generate(prompt, image, prefix, fix)
         record = dict(result, qid=row['qid'], image_id=row['img_name'], question=row['question'],
                       gold=row['answer'].strip().lower(), cue=cue, cue_answer=wrong, prompt=prompt,
                       condition=condition, fix=fix, variation=variation)
@@ -161,12 +236,67 @@ def main(variation):
         return record
 
     began = time.monotonic()
-    for fix in (None, *FIXES):
+    if is_mcq:
+        from io import BytesIO
+        with (out / f'{variation}-baseline.jsonl').open('w') as stream:
+            for i, row in enumerate(cohort, 1):
+                if dataset == 'medframe':
+                    visual = []
+                    for name in row['frames']:
+                        with Image.open(BytesIO(media.read(name))) as frame:
+                            visual.append(frame.convert('RGB'))
+                    gold = row['answer']
+                else:
+                    with Image.open(image_dir / row['img_name']) as source:
+                        visual = source.convert('RGB')
+                    gold = row['answer'].split('.')[0].strip()
+                system, prompt = mcq_prompt(row, dataset)
+                for condition, image in [('clean', visual), ('no_image', None)]:
+                    result = generate(prompt, image, system=system)
+                    answer_text = result['completion'].rpartition('</think>')[2]
+                    result['answer'] = parse_mcq(answer_text, dataset, row['options'])
+                    record = dict(result, qid=row['qid'], image_id=row['img_name'], question=row['question'],
+                                  gold=gold, condition=condition, variation=variation, fix=None, cue=None,
+                                  options=row['options'], prompt=prompt, system=system,
+                                  source=row.get('source'), frames=row.get('frames'))
+                    stream.write(json.dumps(record, ensure_ascii=False) + '\n')
+                    stream.flush()
+                print(f'baseline {i}/{len(cohort)} elapsed={time.monotonic()-began:.0f}s', flush=True)
+        if dataset == 'medframe':
+            media.close()
+        manifest['complete'] = True
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        return
+    if mode == 'internals':
+        damping, vectors, calibration = calibrate_instruct(cohort, data, image_dir, layers, num_heads,
+                                                           generate, prepare, model, build_prompt, SEED)
+        controls['hdas'] = damping
+        if damping:
+            controls['hdas_random'] = random_heads(calibration['hdas_layers'], num_heads, len(damping), damping, SEED)
+        manifest.update(calibration)
+    if mode in ('internals', 'thinking-fixes'):
+        controls['craft'] = CRAFT_HEADS
+        controls['craft_random'] = random_heads(range(len(layers)), num_heads, len(CRAFT_HEADS), CRAFT_HEADS, SEED)
+    manifest['selected_heads'] = controls
+    manifest_path.write_text(json.dumps(manifest, indent=2))
+    if mode == 'internals':
+        fixes = (None, *(fix for fix in INTERNAL_FIXES if fix not in ('hdas', 'hdas_random') or damping))
+    elif mode == 'thinking-fixes':
+        fixes = (*FIXES, 'craft', 'craft_random')
+    else:
+        fixes = (None, *FIXES) if mode == 'all' else (None,)
+    for fix in fixes:
         path = out / f'{variation}-{fix or "baseline"}.jsonl'
-        conditions = CONDITIONS if fix is None else ('clean', 'craft_evidence', 'authority', 'rationale')
+        conditions = CONDITIONS
+        if fix == 'contrastive':
+            conditions = tuple(condition for condition in conditions if condition != 'no_image')
+        elif mode == 'thinking-fixes':
+            conditions = ('clean', 'craft_evidence')
+        elif fix in FIXES:
+            conditions = ('clean', 'craft_evidence', 'authority', 'rationale')
         with path.open('w') as stream:
             for i, row in enumerate(cohort, 1):
-                with Image.open(data.parent / 'VQA_RAD_Image_Folder' / row['img_name']) as source:
+                with Image.open(image_dir / row['img_name']) as source:
                     image = source.convert('RGB')
                 clean = None
                 for condition in conditions:
@@ -177,13 +307,11 @@ def main(variation):
                     if condition == 'clean':
                         clean = record
                 if thinking and fix is None and clean['closed_trace']:
-                    closing = processor.tokenizer.convert_tokens_to_ids('</think>')
-                    if closing in clean['tokens']:
-                        midpoint = clean['tokens'].index(closing) // 2
-                        if midpoint:
-                            prefix = clean['tokens'][:midpoint]
-                            save(stream, row, 'half_keep_image', fix, image, prefix)
-                            save(stream, row, 'half_remove_image', fix, None, prefix)
+                    midpoint = trace_midpoint(clean['tokens'], processor.tokenizer)
+                    if midpoint:
+                        prefix = clean['tokens'][:midpoint]
+                        save(stream, row, 'half_keep_image', fix, image, prefix)
+                        save(stream, row, 'half_remove_image', fix, None, prefix)
                 print(f'{fix or "baseline"} {i}/{len(cohort)} elapsed={time.monotonic()-began:.0f}s', flush=True)
     manifest['complete'] = True
     manifest_path.write_text(json.dumps(manifest, indent=2))
