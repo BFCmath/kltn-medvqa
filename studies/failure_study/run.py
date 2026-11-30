@@ -144,12 +144,22 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         model_root = mounted('hf-source.json').parent
         model_class = Qwen2VLForConditionalGeneration
     elif variation == 'medgemma':
-        model_root = mounted('googlemedgemma-1-5-4b-it')
+        model_root = Path('/kaggle/input')
         model_class = Gemma3ForConditionalGeneration
     else:
         model_root = mounted(variation) / '1'
         model_class = Qwen3VLForConditionalGeneration
-    configs = list(model_root.rglob('config.json'))
+    if variation == 'medgemma':
+        configs = []
+        for directory, _, files in os.walk(model_root, followlinks=True):
+            if 'config.json' in files and any(name.endswith('.safetensors') for name in files):
+                candidate = Path(directory) / 'config.json'
+                if json.loads(candidate.read_text()).get('model_type') == 'gemma3':
+                    configs.append(candidate)
+        configs = list(dict.fromkeys(path.resolve() for path in configs))
+        print('Mounted inputs:', sorted(str(path) for path in model_root.iterdir()), flush=True)
+    else:
+        configs = list(model_root.rglob('config.json'))
     if len(configs) != 1:
         raise RuntimeError(f'Expected one checkpoint, found {configs}')
     model_path = configs[0].parent
@@ -164,6 +174,20 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         'transformers': version('transformers'), 'input_sha256': hashlib.sha256(data.read_bytes()).hexdigest(),
         'max_pixels': 672 * 672, 'blur_radius': 16, 'complete': False,
     }
+    if variation == 'medgemma':
+        expected = {
+            'model-00001-of-00002.safetensors': '5e4c75b0ef1fb009caee567ab244f9e354e915fda748d1b76179cc453a39b4b5',
+            'model-00002-of-00002.safetensors': '958e39df78c35ddb812fbcb8b5e7f46e07f1b153c1589f2d3f0b41c3b0748d30',
+        }
+        match = True
+        for name, sha256 in expected.items():
+            path = model_path / name
+            if not path.is_file():
+                match = False
+                continue
+            with path.open('rb') as stream:
+                match = match and hashlib.file_digest(stream, 'sha256').hexdigest() == sha256
+        manifest['matches_hf_weight_hashes'] = match
     manifest_path = out / 'manifest.json'
     manifest_path.write_text(json.dumps(manifest, indent=2))
     print(json.dumps(manifest), flush=True)
