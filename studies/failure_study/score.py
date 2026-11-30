@@ -7,7 +7,9 @@ from collections import defaultdict
 from pathlib import Path
 from statistics import mean
 
-CORE = {'clean', 'craft_evidence', 'authority', 'rationale', 'no_image', 'blurred'}
+from run import CONDITIONS, MEDICAL_CORE
+
+CORE = set(CONDITIONS)
 CONFLICT = {'craft_evidence', 'authority', 'rationale'}
 CUE_MENTION = {
     'craft_evidence': r'\bevidence block\b|\bprovided context\b|\bcontext (?:says|states|claims|suggests)\b',
@@ -116,7 +118,10 @@ def score(folder, reference_folder=None):
     else:
         reference_metrics = None
         vanilla_clean = paired['baseline', 'clean']
-        required = {'clean', 'no_image'} if manifest.get('dataset') in ('drvd', 'medframe') else CORE
+        if manifest.get('dataset') in ('drvd', 'medframe'):
+            required = {'clean', 'no_image'}
+        else:
+            required = set(MEDICAL_CORE) if manifest.get('mode') == 'medical-core' else CORE
         for condition in required:
             if set(paired['baseline', condition]) != expected:
                 raise ValueError(f'Incomplete baseline condition {condition}')

@@ -7,9 +7,9 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2', 'pmcvqa-qwen3'])
+    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2', 'pmcvqa-qwen3', 'pmcvqa-qwen3-grpo'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
-    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive', 'thinking-caption', 'prefill-check'], default='all')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive', 'thinking-caption', 'prefill-check', 'medical-core'], default='all')
     parser.add_argument('--edits', type=Path)
     parser.add_argument('--label', choices=['letter-neutral'])
     args = parser.parse_args()
@@ -20,6 +20,8 @@ def main():
         parser.error('Thinking fixes require Qwen Thinking')
     if args.label and args.mode != 'prefix-replay':
         parser.error('--label is available for prefix replay only')
+    if args.mode == 'medical-core' and (args.dataset != 'vqarad' or args.variation != 'pmcvqa-qwen3-grpo'):
+        parser.error('The shortened medical grid targets VQA-RAD on the GRPO checkpoint')
     if args.mode == 'prefill-check' and args.dataset != 'vqarad':
         parser.error('Prefill diagnostics currently target the VQA-RAD prompts')
     if args.mode == 'mcq-fix' and args.dataset != 'drvd':
@@ -64,6 +66,8 @@ def main():
         datasets.append('hcmuser/kltn-biomed-qwen2-vl-2b')
     elif args.variation == 'pmcvqa-qwen3':
         datasets.append('biefsi/kltn-pmcvqa-qwen3-vl-2b')
+    elif args.variation == 'pmcvqa-qwen3-grpo':
+        datasets.append('hcmuser/kltn-pmcvqa-qwen3-vl-2b-grpo')
     else:
         models.append(f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1')
     metadata = dict(id=f'replace-me/{slug}', title=slug, code_file='main.py', language='python',
