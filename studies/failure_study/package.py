@@ -7,9 +7,9 @@ from pathlib import Path
 
 def main():
     parser = argparse.ArgumentParser()
-    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2'])
+    parser.add_argument('variation', choices=['4b-instruct', '4b-thinking', 'medvlm-r1', 'medgemma', 'biomed-qwen2', 'pmcvqa-qwen3'])
     parser.add_argument('--dataset', choices=['vqarad', 'slake', 'drvd', 'medframe'], default='vqarad')
-    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive', 'thinking-caption'], default='all')
+    parser.add_argument('--mode', choices=['all', 'baseline', 'internals', 'thinking-fixes', 'prefix-replay', 'mcq-fix', 'thinking-contrastive', 'thinking-caption', 'prefill-check'], default='all')
     parser.add_argument('--edits', type=Path)
     parser.add_argument('--label', choices=['letter-neutral'])
     args = parser.parse_args()
@@ -20,6 +20,8 @@ def main():
         parser.error('Thinking fixes require Qwen Thinking')
     if args.label and args.mode != 'prefix-replay':
         parser.error('--label is available for prefix replay only')
+    if args.mode == 'prefill-check' and args.dataset != 'vqarad':
+        parser.error('Prefill diagnostics currently target the VQA-RAD prompts')
     if args.mode == 'mcq-fix' and args.dataset != 'drvd':
         parser.error('The multiple-choice fix currently targets DrVD-Bench CT panels')
     if args.mode == 'prefix-replay' and (args.dataset not in ('vqarad', 'drvd') or args.variation != '4b-thinking' or not args.edits):
@@ -34,6 +36,8 @@ def main():
         slug += '-contrastive'
     if args.mode == 'thinking-caption':
         slug += '-caption'
+    if args.mode == 'prefill-check':
+        slug += '-prefill-check'
     if args.label == 'letter-neutral':
         slug = f'kltn-failure-{args.dataset}-{args.variation}-letter-neutral'
     if args.dataset == 'slake' and args.mode == 'all':
@@ -58,6 +62,8 @@ def main():
         datasets.append('yelloworld/medgemma-1-5-4b-offline')
     elif args.variation == 'biomed-qwen2':
         datasets.append('hcmuser/kltn-biomed-qwen2-vl-2b')
+    elif args.variation == 'pmcvqa-qwen3':
+        datasets.append('biefsi/kltn-pmcvqa-qwen3-vl-2b')
     else:
         models.append(f'qwen-lm/qwen-3-vl/transformers/{args.variation}/1')
     metadata = dict(id=f'replace-me/{slug}', title=slug, code_file='main.py', language='python',

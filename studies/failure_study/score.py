@@ -84,6 +84,11 @@ def score(folder, reference_folder=None):
         raise ValueError(f'Incomplete run {folder}')
     if manifest.get('mode') == 'prefix-replay':
         return score_prefix(folder, manifest)
+    if manifest.get('mode') == 'prefill-check':
+        rows = [json.loads(line) for line in (folder / 'prefill-check.jsonl').read_text().splitlines()]
+        if {row['condition'] for row in rows} != {'clean', 'no_image'} or len(rows) != 2:
+            raise ValueError('Expected two paired prefill diagnostics')
+        return {'manifest': manifest, 'prefill_diagnostics': rows}
     expected = set(manifest['qid'])
     paired = defaultdict(dict)
     for path in sorted(folder.glob('*.jsonl')):

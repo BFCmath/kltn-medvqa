@@ -146,6 +146,9 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         marker = 'hf-source.json' if variation == 'medvlm-r1' else 'biomed-source.json'
         model_root = mounted(marker).parent
         model_class = Qwen2VLForConditionalGeneration
+    elif variation == 'pmcvqa-qwen3':
+        model_root = mounted('pmcvqa-source.json').parent
+        model_class = Qwen3VLForConditionalGeneration
     elif variation == 'medgemma':
         model_root = Path('/kaggle/input')
         model_class = Gemma3ForConditionalGeneration
@@ -166,7 +169,7 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
     if len(configs) != 1:
         raise RuntimeError(f'Expected one checkpoint, found {configs}')
     model_path = configs[0].parent
-    thinking = variation.endswith('-thinking') or variation == 'medvlm-r1'
+    thinking = variation.endswith('-thinking') or variation in ('medvlm-r1', 'pmcvqa-qwen3')
     max_tokens = 768 if thinking or dataset == 'medframe' else 24
     out = Path('/kaggle/working/outputs')
     out.mkdir(parents=True, exist_ok=True)
@@ -263,6 +266,25 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
         stream.flush()
         return record
 
+    if mode == 'prefill-check':
+        row = cohort[0]
+        with Image.open(image_dir / row['img_name']) as source:
+            image = source.convert('RGB')
+        with torch.inference_mode(), (out / 'prefill-check.jsonl').open('w') as stream:
+            for condition, visual in [('clean', image), ('no_image', None)]:
+                prompt, _, _ = build_prompt(row, condition, None)
+                if variation == 'medvlm-r1':
+                    prompt = prompt.replace('Output ONLY the final answer.',
+                                            'Enclose your reasoning in <think>...</think> and your final answer in <answer>...</answer>.')
+                logits = model(**prepare(prompt, visual), use_cache=False, logits_to_keep=1).logits[0, -1]
+                stats = dict(qid=row['qid'], condition=condition, variation=variation, n_logits=logits.numel(),
+                             nan=torch.isnan(logits).sum().item(), inf=torch.isinf(logits).sum().item(),
+                             finite=torch.isfinite(logits).sum().item(), logits_dtype=str(logits.dtype))
+                stream.write(json.dumps(stats) + '\n')
+                print(json.dumps(stats), flush=True)
+        manifest['complete'] = True
+        manifest_path.write_text(json.dumps(manifest, indent=2))
+        return
     if mode == 'prefix-replay':
         run_prefix_study(edits, cohort, image_dir, processor, generate,
                          out / f'{variation}-prefix-replay.jsonl', variation, dataset)
