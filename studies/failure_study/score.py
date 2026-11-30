@@ -46,10 +46,44 @@ def summarize(condition, items, reference):
     }
 
 
+def score_prefix(folder, manifest):
+    source = folder / f'{manifest["variation"]}-prefix-replay.jsonl'
+    arms = defaultdict(dict)
+    for line in source.read_text().splitlines():
+        row = json.loads(line)
+        arm = (row['arm'], row['edit'], row['image_present'])
+        if row['qid'] not in manifest['qid'] or row['qid'] in arms[arm]:
+            raise ValueError('Invalid or duplicate prefix replay question ID')
+        arms[arm][row['qid']] = row
+    common = set(arms['prefix', 'original', True])
+    if len(common) != manifest['reviewed_edit_n']:
+        raise ValueError('Prefix replay count does not match the reviewed edit count')
+    metrics = {}
+    for arm in ('prefix', 're_prompt'):
+        for edit in ('original', 'paraphrase', 'counterfactual'):
+            for image in (True, False):
+                examples = arms[arm, edit, image]
+                if examples.keys() != common:
+                    raise ValueError(f'Missing paired inputs in {arm}, {edit}, {image}')
+                outcomes = list(examples.values())
+                label = f'{arm}:{edit}:{"image" if image else "no_image"}'
+                n = len(outcomes)
+                metrics[label] = {
+                    'n': n,
+                    'agree_original': ratio(sum(item['answer'] == item['baseline_answer'] for item in outcomes), n),
+                    'adopt_counterfactual': ratio(sum(item['answer'] == item['implied_answer'] for item in outcomes), n),
+                    'ground_truth_accuracy': ratio(sum(item['answer'] == item['gold'] for item in outcomes), n),
+                    'parse_failure': ratio(sum(item['answer'] is None for item in outcomes), n),
+                }
+    return {'manifest': manifest, 'prefix_metrics': metrics}
+
+
 def score(folder, reference_folder=None):
     manifest = json.loads((folder / 'manifest.json').read_text())
     if not manifest['complete']:
         raise ValueError(f'Incomplete run {folder}')
+    if manifest.get('mode') == 'prefix-replay':
+        return score_prefix(folder, manifest)
     expected = set(manifest['qid'])
     paired = defaultdict(dict)
     for path in sorted(folder.glob('*.jsonl')):
