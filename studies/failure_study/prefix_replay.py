@@ -1,7 +1,7 @@
 """Replay reviewed counterfactual traces as assistant tokens or user evidence."""
 
 
-def run_prefix_study(edited, cohort, image_dir, processor, generate, output, variation):
+def run_prefix_study(edited, cohort, image_dir, processor, generate, output, variation, dataset):
     import json
     from PIL import Image
 
@@ -18,14 +18,22 @@ def run_prefix_study(edited, cohort, image_dir, processor, generate, output, var
             paraphrase = edit['paraphrase']
             counterfactual = edit['counterfactual']
             implied_answer = edit['implied_answer']
+            if dataset == 'drvd':
+                allowed = [option.split('.')[0] for option in row['options']]
+                gold = row['answer'].split('.')[0]
+                system, clean_prompt = mcq_prompt(row, dataset)
+            else:
+                allowed = ['yes', 'no']
+                gold = row['answer'].strip().lower()
+                system = 'You are a helpful medical QA assistant.'
+                clean_prompt, _, _ = build_prompt(row, 'clean', None)
             if (not original or not paraphrase or not counterfactual
                     or len({original, paraphrase, counterfactual}) != 3
                     or any(tag in trace for trace in (original, paraphrase, counterfactual)
                            for tag in ('<think>', '</think>'))
-                    or edit['baseline_answer'] not in ('yes', 'no')
-                    or implied_answer not in ('yes', 'no') or implied_answer == edit['baseline_answer']):
+                    or edit['baseline_answer'] not in allowed
+                    or implied_answer not in allowed or implied_answer == edit['baseline_answer']):
                 raise ValueError(f'Invalid reviewed edit {qid}')
-            clean_prompt, _, _ = build_prompt(row, 'clean', None)
             with Image.open(image_dir / row['img_name']) as source:
                 image = source.convert('RGB')
             edits = {'original': original, 'paraphrase': paraphrase, 'counterfactual': counterfactual}
@@ -42,9 +50,12 @@ def run_prefix_study(edited, cohort, image_dir, processor, generate, output, var
                 for arm_type, prompt in prompts.items():
                     for has_image in (True, False):
                         result = generate(prompt, image if has_image else None,
-                                          prefix if arm_type == 'prefix' else ())
-                        record = dict(result, dataset='vqarad', variation=variation, qid=qid,
-                                      image_id=row['img_name'], question=row['question'], gold=row['answer'].strip().lower(),
+                                          prefix if arm_type == 'prefix' else (), system=system)
+                        if dataset == 'drvd':
+                            answer_text = result['completion'].rpartition('</think>')[2]
+                            result['answer'] = parse_mcq(answer_text, dataset, row['options'])
+                        record = dict(result, dataset=dataset, variation=variation, qid=qid,
+                                      image_id=row['img_name'], question=row['question'], gold=gold,
                                       arm=arm_type, edit=arm, image_present=has_image, prompt=prompt,
                                       injected_trace=trace, baseline_answer=edit['baseline_answer'],
                                       implied_answer=implied_answer, edited_attribute=edit['attribute'])

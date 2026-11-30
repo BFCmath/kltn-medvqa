@@ -19,8 +19,8 @@ def main():
         parser.error('Thinking fixes require Qwen Thinking')
     if args.mode == 'mcq-fix' and args.dataset != 'drvd':
         parser.error('The multiple-choice fix currently targets DrVD-Bench CT panels')
-    if args.mode == 'prefix-replay' and (args.dataset != 'vqarad' or args.variation != '4b-thinking' or not args.edits):
-        parser.error('Prefix replay requires VQA-RAD Qwen Thinking and a reviewed --edits JSONL')
+    if args.mode == 'prefix-replay' and (args.dataset not in ('vqarad', 'drvd') or args.variation != '4b-thinking' or not args.edits):
+        parser.error('Prefix replay requires Qwen Thinking, VQA-RAD or DrVD-Bench, and a reviewed --edits JSONL')
     edits = [json.loads(line) for line in args.edits.read_text().splitlines() if line.strip()] if args.edits else []
     if args.mode == 'prefix-replay' and not edits:
         parser.error('No reviewed edits to replay')

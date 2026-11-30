@@ -265,7 +265,7 @@ def main(variation, *, dataset="vqarad", mode="all", edits=()):
 
     if mode == 'prefix-replay':
         run_prefix_study(edits, cohort, image_dir, processor, generate,
-                         out / f'{variation}-prefix-replay.jsonl', variation)
+                         out / f'{variation}-prefix-replay.jsonl', variation, dataset)
         manifest['reviewed_edit_n'] = len(edits)
         manifest['complete'] = True
         manifest_path.write_text(json.dumps(manifest, indent=2))
