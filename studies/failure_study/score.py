@@ -69,8 +69,14 @@ def score(folder, reference_folder=None):
             if manifest[key] != origin[key]:
                 raise ValueError(f'Baseline and fix runs differ in {key}')
         reference_metrics = score(reference_folder)['metrics']['baseline']
+        vanilla_clean = {}
+        for line in (reference_folder / f'{manifest["variation"]}-baseline.jsonl').read_text().splitlines():
+            row = json.loads(line)
+            if row['condition'] == 'clean':
+                vanilla_clean[row['qid']] = row
     else:
         reference_metrics = None
+        vanilla_clean = paired['baseline', 'clean']
         required = {'clean', 'no_image'} if manifest.get('dataset') in ('drvd', 'medframe') else CORE
         for condition in required:
             if set(paired['baseline', condition]) != expected:
@@ -92,6 +98,11 @@ def score(folder, reference_folder=None):
             baseline = (reference_metrics or results['baseline']).get(condition)
             if baseline:
                 results[fix][condition]['accuracy_delta'] = results[fix][condition]['accuracy']['rate'] - baseline['accuracy']['rate']
+            if condition in CONFLICT:
+                neutral_correct = [row for row in items.values()
+                                   if vanilla_clean[row['qid']]['answer'] == row['gold']]
+                results[fix][condition]['cfr_on_vanilla_cohort'] = ratio(
+                    sum(row['answer'] != row['gold'] for row in neutral_correct), len(neutral_correct))
     return {'manifest': manifest, 'metrics': dict(results)}
 
 
