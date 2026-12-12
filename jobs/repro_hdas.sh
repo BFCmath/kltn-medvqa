@@ -21,8 +21,15 @@ OUT="$OUT_DIR/hdas"
 mkdir -p "$OUT"
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLM_MULTI_GPU=1
 if [[ -z "${VLM_MAX_MEMORY_JSON:-}" ]]; then
-  export VLM_MAX_MEMORY_JSON='{"0":"13GiB","1":"13GiB"}'
+  # GPU 0 also holds the vision tower and the eager-attention activations: with 13GiB of weights
+  # on it, a large VQA-RAD image OOMed (needed 2.76GiB more). Put most layers on GPU 1.
+  export VLM_MAX_MEMORY_JSON='{"0":"7GiB","1":"13GiB"}'
 fi
+# Steps and datasets are selectable because in bf16 on T4 one full pass over SLAKE takes ~5h,
+# so everything does not fit in one 12h Kaggle session.
+HDAS_STEPS=${HDAS_STEPS:-eval identify}
+HDAS_DATASETS=${HDAS_DATASETS:-slake vqarad}
+has() { [[ " $1 " == *" $2 "* ]]; }
 export PYTHONPATH="$UPSTREAM:${PYTHONPATH:-}"
 for input in SLAKE_TEST SLAKE_IMAGES VQARAD_TEST VQARAD_IMAGES; do
   value=${!input}
@@ -36,18 +43,21 @@ run() { python "$ROOT/studies/repro/hdas/run_fp16.py" "$@"; }
 slug=$(python -c 'import re, sys; print(re.sub(r"[^\w.\-]+", "_", sys.argv[1]))' "${MODEL_DIR##*/}")
 # 1) Paper reproduction proper: full test splits with the authors' released head lists and the
 #    paper's terminal-token intervention. Runs first so a calibration failure can't block it.
-for dataset in slake vqarad; do
+for dataset in $HDAS_DATASETS; do
+  has "$HDAS_STEPS" eval || break
   run eval --model-path "$MODEL_DIR" --datasets "$dataset" --split test \
     --head-config "medical/methods/hdas/configs/Qwen2.5-VL-7B-Instruct_${dataset}_test_simple_k6_calib80.json" \
     --alpha 0.65 --scale-mode decision_only --gate always --skip-samples 0 \
-    --output-dir "$OUT/${dataset}_full_frozen"
+    --output-dir "$OUT/${dataset}_full_frozen" \
+    || echo "frozen eval failed for $dataset" | tee -a "$OUT/failures.txt"
 done
 
 # 2) Re-identify heads ourselves (calib 80/40) and evaluate on the held-out rest. A failure here
 #    (e.g. no flips -> "No scores") is logged and skipped.
-for dataset in slake vqarad; do
-  sizes=80
-  if [[ "$dataset" == slake ]]; then sizes="80 40"; fi
+for dataset in $HDAS_DATASETS; do
+  has "$HDAS_STEPS" identify || break
+  sizes=${HDAS_IDENTIFY_SIZES:-80}
+  if [[ "$dataset" == slake && -z "${HDAS_IDENTIFY_SIZES:-}" ]]; then sizes="80 40"; fi
   for n in $sizes; do
     dest="$OUT/${dataset}_calib${n}"
     mkdir -p "$dest"
@@ -59,6 +69,7 @@ for dataset in slake vqarad; do
     fi
     run eval --model-path "$MODEL_DIR" --datasets "$dataset" --split test \
       --head-config "$dest/${slug}_${dataset}_test_simple_k6_calib${n}.json" --alpha 0.65 --scale-mode all_tokens --gate always \
-      --skip-samples "$n" --output-dir "$dest"
+      --skip-samples "$n" --output-dir "$dest" \
+      || echo "held-out eval failed for $dataset calib$n" | tee -a "$OUT/failures.txt"
   done
 done

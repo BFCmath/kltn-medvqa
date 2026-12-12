@@ -45,7 +45,13 @@ done
 
 # --- reproduction of the competitors' own numbers ------------------------------------------
 # HDAS_DTYPE=bf16: in fp16 every Qwen2.5-VL-7B logit was NaN (run of 2026-12-12), so all preds were "no".
+# bf16 is slow on T4 (~5h per full SLAKE pass), so the work is split over two kernels. SLAKE's frozen
+# eval already finished in the 2026-12-12 run (flip 38.73 -> 29.64); only its re-identification is left.
 mk kltn-repro-hdas repro_hdas_kaggle "${T4[@]}" --model $Q25_7B \
-   --dataset nguyenan301/slake-medical-vqa --dataset phandai/vqa-rad-craft --env HDAS_DTYPE=bf16
+   --dataset nguyenan301/slake-medical-vqa --dataset phandai/vqa-rad-craft --env HDAS_DTYPE=bf16 \
+   --env HDAS_DATASETS=vqarad
+mk kltn-repro-hdas-slakeid repro_hdas_kaggle "${T4[@]}" --model $Q25_7B \
+   --dataset nguyenan301/slake-medical-vqa --dataset phandai/vqa-rad-craft --env HDAS_DTYPE=bf16 \
+   --env HDAS_DATASETS=slake --env HDAS_STEPS=identify
 mk kltn-repro-craft-hulu4b repro_craft_kaggle "${T4[@]}" --kernel-source $OWNER/kltn-stage-hulumed-4b \
    --dataset phandai/vqa-rad-craft --env MODEL_KIND=hulumed-4b --env POSITIONS=before_question
