@@ -224,6 +224,7 @@ def main(argv: list[str]) -> int:
     if args.reset:
         for j in args.jobs:
             st.pop(j, None)
+        save_state(st)  # load_state() below re-reads the file
     st = load_state(args.jobs)
     STATE_REF = st
     log(f"supervising {len(args.jobs)} jobs; queue timeout {args.queue_timeout_min} min")
