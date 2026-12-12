@@ -34,26 +34,31 @@ python "$ROOT/studies/repro/hdas/build_bundles.py" --slake-test "$SLAKE_TEST" --
 
 run() { python "$ROOT/studies/repro/hdas/run_fp16.py" "$@"; }
 slug=$(python -c 'import re, sys; print(re.sub(r"[^\w.\-]+", "_", sys.argv[1]))' "${MODEL_DIR##*/}")
+# 1) Paper reproduction proper: full test splits with the authors' released head lists and the
+#    paper's terminal-token intervention. Runs first so a calibration failure can't block it.
+for dataset in slake vqarad; do
+  run eval --model-path "$MODEL_DIR" --datasets "$dataset" --split test \
+    --head-config "medical/methods/hdas/configs/Qwen2.5-VL-7B-Instruct_${dataset}_test_simple_k6_calib80.json" \
+    --alpha 0.65 --scale-mode decision_only --gate always --skip-samples 0 \
+    --output-dir "$OUT/${dataset}_full_frozen"
+done
+
+# 2) Re-identify heads ourselves (calib 80/40) and evaluate on the held-out rest. A failure here
+#    (e.g. no flips -> "No scores") is logged and skipped.
 for dataset in slake vqarad; do
   sizes=80
   if [[ "$dataset" == slake ]]; then sizes="80 40"; fi
   for n in $sizes; do
     dest="$OUT/${dataset}_calib${n}"
     mkdir -p "$dest"
-    run identify --model-path "$MODEL_DIR" --dataset "$dataset" --split test \
+    if ! run identify --model-path "$MODEL_DIR" --dataset "$dataset" --split test \
       --calib-samples "$n" --layers 19,20,21,22 --top-k 6 --alpha-default 0.65 \
-      --name-style simple --out-dir "$dest" --out-suffix "calib$n"
+      --name-style simple --out-dir "$dest" --out-suffix "calib$n"; then
+      echo "identify failed for $dataset calib$n; skipping its eval" | tee -a "$OUT/failures.txt"
+      continue
+    fi
     run eval --model-path "$MODEL_DIR" --datasets "$dataset" --split test \
       --head-config "$dest/${slug}_${dataset}_test_simple_k6_calib${n}.json" --alpha 0.65 --scale-mode all_tokens --gate always \
       --skip-samples "$n" --output-dir "$dest"
   done
-done
-
-# Also compare full test splits using the released head lists and the paper's
-# terminal-token intervention.
-for dataset in slake vqarad; do
-  run eval --model-path "$MODEL_DIR" --datasets "$dataset" --split test \
-    --head-config "medical/methods/hdas/configs/Qwen2.5-VL-7B-Instruct_${dataset}_test_simple_k6_calib80.json" \
-    --alpha 0.65 --scale-mode decision_only --gate always --skip-samples 0 \
-    --output-dir "$OUT/${dataset}_full_frozen"
 done
