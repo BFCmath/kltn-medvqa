@@ -81,6 +81,12 @@ Each sweep kernel writes `outputs/<bench>-<model variation>/<method>.jsonl` (one
 
 ## Rules learned the hard way
 
+- **After cancelling a control-plane job by hand, clear its "may still be running" flag**, or the
+  next push to that account fails with `HTTP 409 Conflict`. Check with `kaggle-cancel list <acct>`, then
+  `curl -X POST http://127.0.0.1:8775/api/jobs/<job_id>/remote-verify -d '{}'` (it asks Kaggle itself).
+- **Watch live logs:** control-plane jobs via `GET /api/jobs/<id>/remote-log`; phandai runs via
+  `../tools/kaggle4 kernels logs -f phandai/<kernel>` (without `-f` it prints nothing while running).
+- **HD-AS's Qwen2.5-VL-7B gives all-NaN logits in fp16 on T4**; the repro kernel sets `HDAS_DTYPE=bf16`.
 - **Max 2 concurrent GPU sessions per Kaggle account.** `pushq.sh` handles it. The control plane
   does not see kernels pushed directly, so don't submit control-plane jobs for phandai while
   `pushq.sh` is pushing to phandai.
