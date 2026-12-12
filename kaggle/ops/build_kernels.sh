@@ -44,7 +44,8 @@ for bench in medvigil echobench medr2; do
 done
 
 # --- reproduction of the competitors' own numbers ------------------------------------------
+# HDAS_DTYPE=bf16: in fp16 every Qwen2.5-VL-7B logit was NaN (run of 2026-12-12), so all preds were "no".
 mk kltn-repro-hdas repro_hdas_kaggle "${T4[@]}" --model $Q25_7B \
-   --dataset nguyenan301/slake-medical-vqa --dataset phandai/vqa-rad-craft
+   --dataset nguyenan301/slake-medical-vqa --dataset phandai/vqa-rad-craft --env HDAS_DTYPE=bf16
 mk kltn-repro-craft-hulu4b repro_craft_kaggle "${T4[@]}" --kernel-source $OWNER/kltn-stage-hulumed-4b \
    --dataset phandai/vqa-rad-craft --env MODEL_KIND=hulumed-4b --env POSITIONS=before_question

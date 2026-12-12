@@ -78,6 +78,10 @@ def main():
     items, calib = split_items(bench, args.data_root, args.limit, args.calib)
     args.out.mkdir(parents=True, exist_ok=True)
     rt = QwenVLRuntime.from_pretrained(args.model_dir, is_thinking=args.thinking)
+    m = getattr(rt, "model", None)
+    print(f"[load] dtype={getattr(m, 'dtype', '?')} "
+          f"devices={sorted({str(v) for v in (getattr(m, 'hf_device_map', None) or {}).values()})} "
+          f"items={len(items)} calib={len(calib)}", flush=True)
     max_new = args.max_new_tokens or (4096 if args.thinking else 16)
     manifest = {"bench": args.bench, "model_dir": str(args.model_dir), "thinking": args.thinking,
                 "n_items": len(items), "n_calib": len(calib), "max_new_tokens": max_new, "methods": {}}
@@ -93,12 +97,20 @@ def main():
         if path.exists():
             done = {json.loads(line)["item_id"] for line in path.open()}
         rows = []
+        todo = [it for it in items if it.item_id not in done]
+        print(f"[{name}] setup {time.time() - started:.0f}s; {len(todo)} items to run "
+              f"({len(done)} already done)", flush=True)
+        loop_start, n_empty = time.time(), 0
         with path.open("a") as stream:
-            for item in items:
-                if item.item_id in done:
-                    continue
+            for k, item in enumerate(todo, 1):
                 prompt = bench.render(item)
                 raw = method.generate(rt, item, prompt, budget)
+                n_empty += not str(raw).strip()
+                if k <= 3 or k % 25 == 0 or k == len(todo):
+                    rate = (time.time() - loop_start) / k
+                    print(f"[{name}] {k}/{len(todo)}  {rate:.1f}s/item  "
+                          f"eta {rate * (len(todo) - k) / 60:.0f}min  empty={n_empty}  "
+                          f"last={str(raw)[:60]!r}", flush=True)
                 row = {"item_id": item.item_id, "condition": item.condition, "pair_id": item.pair_id,
                        "gold": item.answer, "cue_target": item.cue_target, "raw": raw,
                        "trace": getattr(rt, "last_trace", None), **bench.score(item, raw)}
