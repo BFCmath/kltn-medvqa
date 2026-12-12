@@ -6,6 +6,7 @@
 #   MODEL_VARIATION  Kaggle model variation, e.g. 4b-instruct | 4b-thinking
 #   METHODS     comma list (default: all sweep competitors)
 #   LIMIT       number of cases (0 = all); CALIB  calibration items (default 80)
+#   DEADLINE_MIN  stop cleanly after this many minutes (default 650; Kaggle kills at 720)
 set -euo pipefail
 : "${BENCH:?set BENCH}"
 MODEL_VARIATION=${MODEL_VARIATION:-4b-instruct}
@@ -21,4 +22,5 @@ fi
 MODEL_DIR=$(python -c "from medvqa.paths import find_model_dir as f; print(f('$MODEL_VARIATION'))")
 nvidia-smi --query-gpu=name,memory.total --format=csv || true
 python -m studies.competitor_sweep.run --bench "$BENCH" --data-root "$DATA_ROOT" --model-dir "$MODEL_DIR" \
-  --methods "$METHODS" --limit "$LIMIT" --calib "$CALIB" $THINK --out "$OUT_DIR/$BENCH-$MODEL_VARIATION"
+  --methods "$METHODS" --limit "$LIMIT" --calib "$CALIB" $THINK --deadline-min "${DEADLINE_MIN:-650}" \
+  --out "$OUT_DIR/$BENCH-$MODEL_VARIATION"

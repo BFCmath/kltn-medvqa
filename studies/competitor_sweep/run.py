@@ -69,7 +69,11 @@ def main():
     ap.add_argument("--calib", type=int, default=80)
     ap.add_argument("--max-new-tokens", type=int, default=0, help="0 = 16 for Instruct, 4096 for Thinking")
     ap.add_argument("--thinking", action="store_true")
+    ap.add_argument("--deadline-min", type=float, default=0,
+                    help="stop cleanly after this many minutes (0 = no limit); Kaggle kills a session at 12h "
+                         "and the outputs of a killed run may be lost, so stop early and keep the partial results")
     args = ap.parse_args()
+    deadline = time.time() + args.deadline_min * 60 if args.deadline_min > 0 else float("inf")
 
     from studies.competitor_sweep.methods.registry import create
     from studies.competitor_sweep.runtime import QwenVLRuntime
@@ -87,6 +91,10 @@ def main():
                 "n_items": len(items), "n_calib": len(calib), "max_new_tokens": max_new, "methods": {}}
 
     for name in args.methods.split(","):
+        if time.time() > deadline:
+            print(f"[deadline] not starting {name}", flush=True)
+            manifest["methods"][name] = {"skipped": "deadline"}
+            continue
         method = create(name)
         # Methods that make the model write intermediate text need room before the final answer.
         budget = max(max_new, 512) if name in LONG_OUTPUT else max_new
@@ -100,9 +108,13 @@ def main():
         todo = [it for it in items if it.item_id not in done]
         print(f"[{name}] setup {time.time() - started:.0f}s; {len(todo)} items to run "
               f"({len(done)} already done)", flush=True)
-        loop_start, n_empty = time.time(), 0
+        loop_start, n_empty, partial = time.time(), 0, False
         with path.open("a") as stream:
             for k, item in enumerate(todo, 1):
+                if time.time() > deadline:
+                    partial = True
+                    print(f"[deadline] {name} stopped after {k - 1}/{len(todo)} items", flush=True)
+                    break
                 prompt = bench.render(item)
                 raw = method.generate(rt, item, prompt, budget)
                 n_empty += not str(raw).strip()
@@ -119,6 +131,7 @@ def main():
         rows = [json.loads(line) for line in path.open()]
         from studies.competitor_sweep.benchmarks.metrics import summarize
         manifest["methods"][name] = {"setup": meta, "minutes": round((time.time() - started) / 60, 1),
+                                     "partial": partial, "n_rows": len(rows),
                                      "summary": summarize(args.bench, rows, baseline=baseline_rows(args.out, name))}
         (args.out / "summary.json").write_text(json.dumps(manifest, indent=2, default=str))
         print(json.dumps({name: manifest["methods"][name]["summary"]}, default=str), flush=True)
