@@ -5,12 +5,21 @@
 set -euo pipefail
 : "${HF_REPO:?}" "${HF_REVISION:?}" "${STAGE_NAME:?}"
 DEST=/kaggle/working/data/$STAGE_NAME
+export HF_HUB_DISABLE_XET=1
 python - <<PY
 import json, os
 from pathlib import Path
 from huggingface_hub import snapshot_download
-path = snapshot_download(repo_id="$HF_REPO", revision="$HF_REVISION", repo_type="${HF_REPO_TYPE:-model}",
+import time
+for attempt in range(8):
+    try:
+        path = snapshot_download(max_workers=2, repo_id="$HF_REPO", revision="$HF_REVISION", repo_type="${HF_REPO_TYPE:-model}",
                          local_dir="$DEST")
+        break
+    except Exception as error:
+        if "429" not in str(error) or attempt == 7:
+            raise
+        time.sleep(min(300, 15 * 2 ** attempt))
 size = sum(p.stat().st_size for p in Path(path).rglob("*") if p.is_file())
 summary = {"repo": "$HF_REPO", "revision": "$HF_REVISION", "dest": "$DEST", "bytes": size}
 (Path(os.environ["OUT_DIR"]) / "stage_summary.json").write_text(json.dumps(summary, indent=2))

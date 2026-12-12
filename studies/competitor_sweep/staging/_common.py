@@ -1,11 +1,16 @@
 """Shared filesystem and Hugging Face helpers for the CPU staging jobs."""
 
 import argparse
+import os as _os
+
+# Xet token refreshes were the first endpoint to hit the anonymous rate limit.
+_os.environ.setdefault("HF_HUB_DISABLE_XET", "1")
 from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
 import shutil
+import time
 from tempfile import TemporaryDirectory
 from urllib.request import urlopen
 
@@ -18,7 +23,14 @@ class HubSource:
     def __call__(self, name):
         from huggingface_hub import hf_hub_download
 
-        return Path(hf_hub_download(self.repo, name, repo_type="dataset", revision=self.revision))
+        # Anonymous Hub access is rate limited (HTTP 429), so back off and retry.
+        for attempt in range(8):
+            try:
+                return Path(hf_hub_download(self.repo, name, repo_type="dataset", revision=self.revision))
+            except Exception as error:  # huggingface_hub raises several HTTP error types
+                if "429" not in str(error) and "Too Many Requests" not in str(error) or attempt == 7:
+                    raise
+                time.sleep(min(300, 15 * 2 ** attempt))
 
     def stream(self, name):
         from huggingface_hub import hf_hub_url
@@ -38,7 +50,7 @@ def copy_images(source, root, paths):
         except OSError:
             shutil.copyfile(original, output)
 
-    with ThreadPoolExecutor(max_workers=12) as pool:
+    with ThreadPoolExecutor(max_workers=4) as pool:
         for _ in pool.map(copy_one, sorted(set(paths))):
             pass
 
