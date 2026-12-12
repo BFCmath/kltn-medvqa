@@ -126,9 +126,13 @@ def save_state(st: dict) -> None:
     STATE.write_text(json.dumps(st, indent=1))
 
 
-def kill(job: str) -> None:
+def kill(job: str) -> bool:
+    """Cancel via the kaggle-cancel skill. False if the run wasn't visible yet (retry next poll)."""
     log(f"{job}: queued too long -> kaggle-cancel kill")
-    log("  " + sh([str(CANCEL), "kill", job], timeout=600).strip().replace("\n", "\n  "))
+    out = sh([str(CANCEL), "kill", job], timeout=600).strip()
+    log("  " + out.replace("\n", "\n  "))
+    # Kaggle's Active Events panel can lag behind the API status; don't wait 10 min on a miss.
+    return "NOT FOUND" not in out
 
 
 def step(job: str, s: dict, args) -> None:
@@ -185,7 +189,8 @@ def step(job: str, s: dict, args) -> None:
         log(f"{job}: RUNNING after {(now() - s['queued_since']) / 60:.1f} min in queue")
     elif status == "QUEUED" and phase == "queued":
         if now() - s["queued_since"] > args.queue_timeout_min * 60:
-            kill(job); s["phase"] = "cancelling"; s["cancel_at"] = now()
+            if kill(job):
+                s["phase"] = "cancelling"; s["cancel_at"] = now()
     elif status == "COMPLETE":
         s["phase"] = "done"
         s["output"] = direct_download(kernel) if direct else cp_job(s["cp_job"]).get("output_dir")
@@ -200,8 +205,8 @@ def step(job: str, s: dict, args) -> None:
             log(f"{job}: cancelled; re-push in {args.retry_delay_sec}s")
         elif phase in ("queued", "running"):
             s["phase"] = "failed"; log(f"{job}: cancelled outside the supervisor; not retrying")
-    elif phase == "cancelling" and now() - s["cancel_at"] > 600:
-        kill(job); s["cancel_at"] = now()  # cancel didn't take; try again
+    elif phase == "cancelling" and now() - s["cancel_at"] > 180:
+        kill(job); s["cancel_at"] = now()  # cancel didn't take within 3 min; try again
 
 
 STATE_REF: dict = {}
