@@ -10,12 +10,61 @@ Kaggle kernels clone this repo at that branch at run time, so **push code before
 | `kaggle/runner/main.py.tmpl` | Kernel entry point: clones the repo at `REF`, installs `requirements-kaggle.txt`, runs `bash jobs/<job>.sh` with `OUT_DIR`, `WORK_DIR`, `HF_HOME` and the job's env. |
 | `tools/make_kernel.py` | Writes one kernel folder into `kaggle/experiments/<name>/` (git-ignored). |
 | `kaggle/ops/build_kernels.sh` | **The record of every kernel we launched**: regenerates all folders with the exact models, datasets, env and splits. |
-| `kaggle/ops/pushq.sh <name>...` | Pushes kernels in order; when the account is at Kaggle's 2-GPU-session limit it retries every 5 min. |
-| `kaggle/ops/watch.sh <name>...` | Blocks until one named kernel (or a control-plane `kltn-*` job) finishes; prints `k:<name>=<status>`. Remembers what it already reported in `~/.kltn-kaggle/seen.txt`. |
+| **`kaggle/ops/supervise.py <account>/<kernel>...`** | **Preferred launcher.** Pushes each job (phandai directly, other accounts through the control plane), cancels any run still `QUEUED` after `--queue-timeout-min` (default 10) and re-pushes it (up to `--max-attempts` 8), downloads outputs when it finishes. State: `~/.kltn-kaggle/supervisor-state.json` (override with `KLTN_SUPERVISOR_STATE`; use a separate file per concurrent instance). Log: `~/.kltn-kaggle/supervisor*.log`. |
+| `.agents/skills/kaggle-cancel/` | Skill that cancels queued/running Kaggle runs on any signed-in account (see below). |
+| `kaggle/ops/kaggle_browser.py` | Implementation behind the skill: one persistent Edge profile per account in `~/.kltn-kaggle/browser-profiles/<account>` (outside the repo). |
+| `kaggle/ops/kaggle_sessions.py` | API-only attempt at finding run ids; the lookup is blocked for API tokens (documented in the file). Superseded by the skill. |
+| `kaggle/ops/pushq.sh <name>...` | Older: pushes phandai kernels in order, retrying every 5 min at the 2-GPU-session limit. |
+| `kaggle/ops/watch.sh <name>...` | Older: blocks until one named kernel (or a control-plane `kltn-*` job) finishes. State in `~/.kltn-kaggle/seen.txt`. |
 | `../tools/kaggle4` | Kaggle CLI forced onto IPv4 (this network's IPv6 route hangs). |
-| `../tools/kaggle-team-control-plane` | Multi-account scheduler (`KCP_FORCE_IPV4=1 ../tools/kcp-start.sh`, API on 127.0.0.1:8775). Used for the second account (biefsi). |
+| `../tools/kaggle-team-control-plane` | Multi-account scheduler: `KCP_FORCE_IPV4=1 ../tools/kcp-start.sh` starts the API on **http://127.0.0.1:8775** and the dashboard on **http://127.0.0.1:3100**. |
 
-## Typical loop
+## Launching with auto-cancel (current way)
+
+```bash
+PY=../tools/kaggle-team-control-plane/.venv/bin/python
+$PY -u kaggle/ops/supervise.py phandai/kltn-sweep-medr2-4bi-a biefsi/kltn-sweep-craftcue-4bi-a \
+   2>&1 | tee -a ~/.kltn-kaggle/supervisor.log
+```
+
+Which account can run what:
+- Jobs that mount **phandai's private staged outputs** (MedVIGIL, EchoBench, Med-R², Hulu-Med-4B) run only on **phandai**.
+- Jobs on public mounts (CRAFT-cue sweeps, HD-AS repro) can run on any account (biefsi, hcmuser, ...).
+- Don't put phandai jobs through the control plane while the supervisor pushes phandai directly. The
+  control plane can't see direct pushes, so the two would collide on the 2-GPU-session limit.
+
+## Cancelling runs: the kaggle-cancel skill
+
+Kaggle's public API can cancel a run but never reports the session id it needs. The skill reads the
+active-runs panel through a signed-in browser profile per account instead.
+
+```bash
+CMD=.agents/skills/kaggle-cancel/scripts/kaggle-cancel
+$CMD status                                   # which accounts have a valid saved sign-in
+$CMD list [account...]                        # active/queued runs with exact kernel names
+$CMD kill phandai/kltn-sweep-medvigil-4bi-a   # cancel exactly that run (add --dry-run to preview)
+$CMD cancel --all                             # cancel every QUEUED run on all signed-in accounts
+$CMD login pthnhan                            # one-time sign-in, done by the account owner
+```
+
+Signed in as of 2026-12-12: phandai, hcmuser, biefsi. pthnhan is not signed in yet.
+
+## Control plane "blocked" accounts (remote reconciliation)
+
+After a job whose remote state the control plane couldn't confirm, it marks the account
+`remote_reconciliation_required` ("blocked" on the dashboard) and schedules nothing there until someone
+confirms what's really running on Kaggle. With the skill this is a two-step check:
+
+```bash
+.agents/skills/kaggle-cancel/scripts/kaggle-cancel list hcmuser    # must show no unknown active runs
+curl -s -X POST 127.0.0.1:8775/api/accounts/<account_id>/reconcile -H 'Content-Type: application/json' \
+  -d '{"confirmed": true, "note": "Verified with kaggle-cancel list: no active sessions."}'
+```
+
+Only reconcile after that check, and never for an account the skill can't sign in to (pthnhan today).
+hcmuser was reconciled this way on 2026-12-12. phandai is left blocked on purpose while the supervisor pushes it directly.
+
+## Manual loop (older)
 
 ```bash
 git push origin competitor-sweep                       # kernels clone the pushed branch

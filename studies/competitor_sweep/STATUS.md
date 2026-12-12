@@ -1,6 +1,6 @@
 # Competitor sweep: status
 
-_Last updated: 2026-12-12 20:00 (UTC+7)._ Plan: `PLAN.md`. How to run things on Kaggle: `kaggle/ops/README.md`.
+_Last updated: 2026-12-12 21:05 (UTC+7)._ Plan: `PLAN.md`. How to run things on Kaggle: `kaggle/ops/README.md`.
 Code is on branch `competitor-sweep` (pushed to origin).
 
 ## At a glance
@@ -9,37 +9,35 @@ Code is on branch `competitor-sweep` (pushed to origin).
 |---|---|
 | Code (benchmarks, 10 methods, driver, repro scripts) | **Done**: 22 unit tests pass; end-to-end smoke run on a tiny Qwen3-VL passes for every benchmark and method. |
 | Data staging on Kaggle | **Done**: MedVIGIL, EchoBench, Med-R², Hulu-Med-4B. MedQA-MM blocked (needs your yes on its source terms). |
-| Sweep (Qwen3-VL-4B × benchmark × method) | **Waiting for GPUs**: no results yet. Kaggle's T4 queue has held every kernel for 2.5 h+ on both accounts (see below). |
-| Reproduce competitors' numbers | HD-AS: 3 failed launches, each fixed; 4th queued. CRAFT (Hulu-Med-4B): queued. SPRG: needs a big GPU. PCCD / VIPER: not reproducible. |
+| Sweep (Qwen3-VL-4B × benchmark × method) | **Relaunched 20:55** with auto-cancel after 10 min in queue; no results yet. |
+| Reproduce competitors' numbers | HD-AS (4th launch, on hcmuser) and CRAFT Hulu-Med-4B (phandai) relaunched. SPRG: needs a big GPU. PCCD / VIPER: not reproducible. |
 
-### Why there are no numbers yet
+### History: why the first launch produced nothing
 
-The kernels are not failing: they sit in Kaggle's `QUEUED` state. On phandai, `kltn-sweep-craftcue-4bi-a` and
-`kltn-sweep-medvigil-4bi-a` have been queued since ~17:30. The control plane flags biefsi's
-`kltn-sweep-craftcue-4bi-b` as `stuck_in_queue` (150 min). phandai still has 29.9 h of its 30 h weekly GPU quota, so
-quota is not the cause; Kaggle has no free T4×2 machines. Because those two queued kernels hold phandai's 2 GPU
-session slots, the other seven kernels can't be pushed yet either. The way out is more GPU capacity:
-Colab T4 (one sign-in from you, see bottom), or the other Kaggle accounts once you reconcile them in the control plane.
+The first launch (17:30) never failed: every kernel sat in Kaggle's `QUEUED` state for 3–4 h on both phandai
+and biefsi while phandai still had 29.9 h of GPU quota, so Kaggle simply had no free T4×2 machines. The queued
+runs could not be cancelled through the API (Kaggle never reports the session id), so they held phandai's
+2 GPU slots. Fixes: the kaggle-cancel skill (cancels via a signed-in browser profile) and `supervise.py`
+(cancels and re-pushes anything queued over 10 min).
 
 ## Job board
 
-Status as of 20:00. Owner is phandai unless noted. "pending push" = waiting for one of phandai's 2 GPU slots
-(`kaggle/ops/pushq.sh` retries every 5 min).
+**Relaunched 2026-12-12 20:55** with `kaggle/ops/supervise.py`: a run still QUEUED after 10 min is cancelled
+(kaggle-cancel skill) and re-pushed, up to 8 attempts. Live state: `~/.kltn-kaggle/supervisor-state.json`
+and `~/.kltn-kaggle/supervisor-hcmuser.json`; logs: `~/.kltn-kaggle/supervisor*.log`. Dashboard: http://127.0.0.1:3100.
+The earlier attempts (queued 3–4 h, then cancelled) are not counted.
 
-| Kernel | What | Status |
+| Kernel | Account | What |
 |---|---|---|
-| kltn-stage-medvigil | stage MedVIGIL (2,002 probes) | ✅ complete |
-| kltn-stage-echobench | stage EchoBench (2,122 cases × 10 bias conditions; 21,220 items, 3.1 GB) | ✅ complete |
-| kltn-stage-medr2 | stage Med-R² | ✅ complete (after HF 429 fix) |
-| kltn-stage-hulumed-4b | stage Hulu-Med-4B @ caec06b | ✅ complete |
-| kltn-sweep-craftcue-4bi-a | CRAFT-cue (VQA-RAD+SLAKE), split A | ⏳ queued at Kaggle |
-| kltn-sweep-craftcue-4bi-b | CRAFT-cue, split B (biefsi, control plane) | ⏳ queued at Kaggle |
-| kltn-sweep-medvigil-4bi-a | MedVIGIL full, split A | ⏳ queued at Kaggle |
-| kltn-sweep-medvigil-4bi-b | MedVIGIL full, split B | pending push |
-| kltn-sweep-echobench-4bi-a / -b | EchoBench 300 cases, splits A / B | pending push |
-| kltn-sweep-medr2-4bi-a / -b | Med-R² 300 cases, splits A / B | pending push |
-| kltn-repro-hdas | HD-AS on Qwen2.5-VL-7B, SLAKE + VQA-RAD | pending push (4th attempt, fix 0d8b2e2) |
-| kltn-repro-craft-hulu4b | CRAFT on Hulu-Med-4B, VQA-RAD Before-Q | pending push |
+| kltn-stage-medvigil / -echobench / -medr2 / -hulumed-4b | phandai | ✅ staging complete (MedVIGIL 2,002 probes; EchoBench 2,122 cases × 10 conditions, 3.1 GB; Med-R²; Hulu-Med-4B @ caec06b) |
+| kltn-sweep-medvigil-4bi-a / -b | phandai | MedVIGIL full, splits A / B |
+| kltn-sweep-medr2-4bi-a / -b | phandai | Med-R² 300 cases, splits A / B |
+| kltn-sweep-echobench-4bi-a / -b | phandai | EchoBench 300 cases, splits A / B |
+| kltn-repro-craft-hulu4b | phandai | CRAFT on Hulu-Med-4B, VQA-RAD Before-Q |
+| kltn-sweep-craftcue-4bi-a / -b | biefsi (control plane) | CRAFT-cue (VQA-RAD+SLAKE), splits A / B |
+| kltn-repro-hdas | hcmuser (control plane) | HD-AS on Qwen2.5-VL-7B, SLAKE + VQA-RAD (4th launch, fix 0d8b2e2) |
+
+phandai holds 2 GPU sessions at a time, so its 7 jobs run two by two in the order listed.
 
 Splits: **A** = vanilla, CRAFT, HD-AS, VCD, VCD+PCCD gate, SPRG (decoding/attention interventions).
 **B** = vanilla, VIPER, trust-the-image, CoT, EchoBench negative prompt (prompting). CRAFT-cue is the exception:
@@ -83,7 +81,7 @@ SPRG moved to B there, since that benchmark has no ROI boxes.
    ```
    After the browser sign-in, the agent uses `colab ssh -s t4 -- <cmd>`, `colab exec`, `colab download` and `colab stop`.
    Staged benchmarks go on your Google Drive once (`colab drivemount`), so runs don't re-download.
-2. **Control-plane reconciliation** for hcmuser and pthnhan (a human gate in the control plane UI). This adds 4 more GPU slots.
+2. **pthnhan**: sign in once with `kaggle-cancel login pthnhan`; then it can be checked and reconciled like hcmuser (2 more GPU slots).
 3. **MedQA-MM source terms**: yes/no to stage it (private Kaggle only).
 4. Optional: make the phandai staged outputs shareable, so sweeps can run on other accounts.
 
