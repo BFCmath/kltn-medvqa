@@ -35,9 +35,10 @@ R=result_train_hulumed4b_before_question
 SCAN="$R/headscan_vqarad_mm_hulumed4b_before_question"
 mkdir -p "$STATE"
 # Restore the newest earlier state (a mounted output of an earlier session), then add their code on top.
-prev=$(find /kaggle/input -path '*/craft/STAGES' -type f 2>/dev/null | xargs -r ls -t 2>/dev/null | head -1 || true)
+# Earlier state: a mounted dataset version (phandai/kltn-craft-state) or a session output; STAGES next to CRAFT_COMMIT.
+prev=$(find /kaggle/input -name STAGES -type f 2>/dev/null | while read -r f; do [[ -f $(dirname "$f")/CRAFT_COMMIT ]] && echo "$f"; done | head -1 || true)
 if [[ -n "$prev" && ! -f "$STATE/STAGES" ]]; then
-  echo "restoring state from $(dirname "$prev")"; cp -r "$(dirname "$prev")/." "$STATE/"; chmod -R u+w "$STATE"
+  echo "restoring state from $(dirname "$prev"): $(tr '\n' ' ' < "$prev")"; cp -r "$(dirname "$prev")/." "$STATE/"; chmod -R u+w "$STATE"
 fi
 H="$ROOT/third_party/CRAFT/VQA_RAD/Hulu-med"
 for f in "$H"/*.py "$ROOT/third_party/CRAFT/VQA_RAD/text_conflict/generate_wrong_candidates.py"; do cp "$f" "$STATE/"; done
