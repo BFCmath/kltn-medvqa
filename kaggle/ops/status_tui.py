@@ -17,12 +17,10 @@ import os
 import shutil
 import sys
 import time
-import urllib.request
 from datetime import datetime
 from pathlib import Path
 
 HOME = Path.home() / ".kltn-kaggle"
-CP = "http://127.0.0.1:8775"
 SLOTS_PER_ACCOUNT = 2
 
 RESET, BOLD, DIM = "\033[0m", "\033[1m", "\033[2m"
@@ -74,17 +72,13 @@ def describe(r: dict, now: float) -> tuple[str, str]:
     return "", "waiting for a free GPU slot"
 
 
-def control_plane() -> str:
+def accounts_line() -> str:
+    """Accounts the supervisor can push to (pushes go straight to Kaggle; no control plane)."""
     try:
-        with urllib.request.urlopen(f"{CP}/api/accounts", timeout=1) as resp:
-            accounts = json.loads(resp.read())["accounts"]
+        names = ["phandai"] + sorted(json.loads((HOME / "accounts.json").read_text()))
     except Exception:
-        return f"control plane: {COLORS['failed']}down{RESET} ({CP})"
-    parts = []
-    for a in accounts:
-        ok = not a.get("remote_reconciliation_required")
-        parts.append(f"{a['kaggle_username']}:{'ready' if ok else COLORS['failed'] + 'blocked' + RESET}")
-    return "control plane: up  " + "  ".join(parts) + f"   dashboard http://127.0.0.1:3100"
+        names = ["phandai"]
+    return "accounts: " + "  ".join(names) + "   (direct Kaggle CLI pushes)"
 
 
 def recent_log_lines(n: int) -> list[str]:
@@ -107,7 +101,7 @@ def render(log_lines: int) -> str:
     jobs.sort(key=lambda r: (ORDER.index(r["phase"]) if r["phase"] in ORDER else 99, r["account"], r["kernel"]))
 
     out = [f"{BOLD}KLTN Kaggle jobs{RESET}   {datetime.now():%Y-%m-%d %H:%M:%S}   "
-           f"{DIM}(supervisor polls Kaggle ~1/min){RESET}", control_plane(), ""]
+           f"{DIM}(supervisor polls Kaggle ~1/min){RESET}", accounts_line(), ""]
 
     # per-account GPU slots
     per = {}
