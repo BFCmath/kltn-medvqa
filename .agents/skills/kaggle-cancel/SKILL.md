@@ -42,10 +42,10 @@ Targets **only** the exact `<account>/<kernel>` pair(s) you specify (works for b
 
 ```bash
 # Preview first (optional)
-$CMD kill phandai/kltn-sweep-medvigil-4bi-a --dry-run
+$CMD kill phandai/<kernel> --dry-run
 
 # Cancel one or more specific runs
-$CMD kill phandai/kltn-sweep-medvigil-4bi-a biefsi/kltn-sweep-craftcue-4bi-b
+$CMD kill phandai/<kernel> biefsi/<kernel>
 ```
 
 ### 3. Clear all queued runs on an account (bulk)

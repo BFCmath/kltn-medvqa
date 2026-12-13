@@ -10,7 +10,7 @@ because Kaggle's public API never reports the session id that CancelKernelSessio
 
 Usage (from the repo root, with the control plane's venv python):
   ../tools/kaggle-team-control-plane/.venv/bin/python kaggle/ops/supervise.py \
-      phandai/kltn-sweep-medvigil-4bi-a biefsi/kltn-sweep-craftcue-4bi-a ...
+      phandai/<kernel> biefsi/<kernel> ...
 Options: --queue-timeout-min 10 --max-attempts 8 --poll-sec 60
 
 State: ~/.kltn-kaggle/supervisor-state.json (resumable). Outputs: outputs/kaggle/<kernel>/

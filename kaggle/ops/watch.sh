@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Block until one of the named kernels (or a control-plane kltn-* job) reaches a terminal state
 # not reported before, print it, and exit. State: $STATE (default ~/.kltn-kaggle/seen.txt).
-# Usage: kaggle/ops/watch.sh kltn-sweep-medvigil-4bi-a [...]
+# Usage: kaggle/ops/watch.sh <kernel> [...]
 STATE=${STATE:-$HOME/.kltn-kaggle/seen.txt}; mkdir -p "$(dirname "$STATE")"; touch "$STATE"
 OWNER=${OWNER:-phandai}
 cd "$(dirname "$0")/../.."
@@ -14,7 +14,7 @@ try: jobs=json.load(sys.stdin)['jobs']
 except Exception: jobs=[]
 for j in jobs:
   n=j['experiment_name']
-  if n.startswith(('kltn-sweep','kltn-repro','kltn-stage')) and j['status'] in ('succeeded','failed','cancelled'): print(f\"cp:{n}={j['status']}\")"); do
+  if n.startswith(('kltn-',)) and j['status'] in ('succeeded','failed','cancelled'): print(f\"cp:{n}={j['status']}\")"); do
     grep -qx "$line" "$STATE" || new="$new $line"; done
   for k in "$@"; do
     s=$($KAGGLE kernels status $OWNER/$k 2>&1 | grep -o 'KernelWorkerStatus\.[A-Z_]*' | tail -1)
