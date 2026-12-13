@@ -57,6 +57,11 @@ def _sh(cmd: str, log, env=None, cwd=None) -> int:
 
 @app.function(volumes={"/kaggle/input": VOL}, timeout=24 * 3600)
 def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str, str]) -> dict:
+    # A reused warm container keeps its old view of the volume: pick up files written since (e.g. synced shards).
+    try:
+        VOL.reload()
+    except Exception as e:  # reload refuses while files are open; a fresh container is already current
+        print("volume reload skipped:", e)
     work = Path("/kaggle/input") / name
     work.mkdir(parents=True, exist_ok=True)
     if Path("/kaggle/working").exists() or Path("/kaggle/working").is_symlink():
