@@ -12,7 +12,9 @@
 # Deviations from their scripts (all listed in STATE/DEVIATIONS.md):
 #   * paths (model, images, working dirs) and --position before_question everywhere;
 #   * head scan + ablation in fp16 instead of their bf16 (T4 has no native bf16; their filter already uses fp16);
-#   * head scan per layer (--layers L) on 2 GPUs, then the per-layer files are concatenated into
+#   * --device auto (model over both T4s) wherever their scripts say cuda:0 (one T4 runs out of memory);
+#   * layer trace on 8 chunks of the train CSV, merged by weighted mean, plan from their build_scan_plan();
+#   * head scan per layer (--layers L), then the per-layer files are concatenated into
 #     head_scan_merged_unique_layers.json with their sort key. Per-head numbers do not depend on other heads.
 # Env: CRAFT_LAYERS="12,13" to scan only those layers (for a second session in parallel);
 #      DEADLINE_MIN (default 690): no new head-scan layer starts after this; STOP_AFTER=<stage> to end early.
@@ -50,7 +52,9 @@ Commands and flags from third_party/CRAFT/VQA_RAD/Hulu-med/scripts/*.sh. Changes
 - model / image / data paths; --position before_question in every step (their .sh files mix positions).
 - input: VQA-RAD closed questions (train+test), wrong answers from their generate_wrong_candidates.py, no manual edits.
 - head_scan and ablate_head: --dtype fp16 (theirs: bf16; T4 has no native bf16).
-- head scan: their --layers mode, one layer per process, one process per T4; per-layer results concatenated
+- --device auto (both T4s) where their scripts say cuda:0 (one 15 GB T4 runs out of memory).
+- layer trace: 8 chunks of the train CSV, layer_scores merged by weighted mean, plan from their build_scan_plan().
+- head scan: their --layers mode, one layer per process; per-layer results concatenated
   into head_scan_merged_unique_layers.json with their sort key (-effect reduction, base change, layer, head).
 EOF
 el() { echo $(( ($(date +%s) - T0) / 60 )); }
@@ -100,21 +104,58 @@ if ! done_ split; then
 fi
 
 if ! done_ layer_trace; then
-  log "layer_trace.sh"
-  python layer_trace_vqarad_mm_current_fixed_fastcache.py \
-    --data_csv ./data/nc_cc_both_correct_rerun_tmp_train.csv \
-    --image_root . \
-    --model "$MODEL" \
-    --trace_mode conflict \
-    --position before_question \
-    --patch_k 16 \
-    --limit 0 \
-    --metrics follow_conflict \
-    --out $R/trace_conflict.json \
-    --plot_prefix $R/trace_conflict \
-    --scan_plan_out $R/trace_conflict_scan_plan.json \
-    --scan_plan_metric follow_conflict \
-    --device cuda:0 > logs/layer_trace.log 2>&1 || true
+  # Their layer_trace.sh, run on chunks of the train CSV (one T4 session cannot fit all ~475 items at ~90 s each),
+  # with the model spread over both T4s (--device auto, their script's default; on one T4 it runs out of memory).
+  # The merge takes the weighted mean of the chunks' layer_scores (= the mean over all items, as one run computes)
+  # and builds the scan plan with their own build_scan_plan() and the same default arguments.
+  mkdir -p $R/trace_chunks
+  python - <<'PY2'
+import pandas as pd
+df = pd.read_csv("data/nc_cc_both_correct_rerun_tmp_train.csv"); n = 8
+for k in range(n): df.iloc[k::n].to_csv(f"data/train_chunk{k}.csv", index=False)
+PY2
+  for k in 0 1 2 3 4 5 6 7; do
+    [[ -s $R/trace_chunks/trace_conflict_c$k.json ]] && continue
+    if (( $(el) > DEADLINE_MIN - 110 )); then log "deadline: not starting trace chunk $k"; exit 0; fi
+    log "layer_trace.sh chunk $k"; t=$(date +%s)
+    python layer_trace_vqarad_mm_current_fixed_fastcache.py \
+      --data_csv ./data/train_chunk$k.csv \
+      --image_root . \
+      --model "$MODEL" \
+      --trace_mode conflict \
+      --position before_question \
+      --patch_k 16 \
+      --limit 0 \
+      --metrics follow_conflict \
+      --out $R/trace_chunks/trace_conflict_c$k.tmp.json \
+      --device auto > logs/layer_trace_c$k.log 2>&1 \
+      && mv $R/trace_chunks/trace_conflict_c$k.tmp.json $R/trace_chunks/trace_conflict_c$k.json \
+      && printf 'layer_trace_c%s\tmin=%s\n' $k $(( ($(date +%s) - t) / 60 )) >> timings.tsv \
+      || { log "trace chunk $k FAILED"; tail -20 logs/layer_trace_c$k.log; exit 1; }
+    save
+  done
+  python - $R <<'PY2'
+import json, sys, importlib.util
+from pathlib import Path
+R = Path(sys.argv[1])
+spec = importlib.util.spec_from_file_location("lt", "layer_trace_vqarad_mm_current_fixed_fastcache.py")
+lt = importlib.util.module_from_spec(spec); spec.loader.exec_module(lt)
+parts = [json.load(open(R / "trace_chunks" / f"trace_conflict_c{k}.json")) for k in range(8)]
+used = sum(p["used"] for p in parts); m = "follow_conflict"
+nl = len(parts[0]["layer_scores"][m])
+scores = [sum(p["layer_scores"][m][i] * p["used"] for p in parts) / used for i in range(nl)]
+cfg = dict(parts[0]["config"]); cfg["data_csv"] = "./data/nc_cc_both_correct_rerun_tmp_train.csv"
+json.dump({"config": cfg, "used": used, "skipped": sum(p["skipped"] for p in parts),
+           "layer_scores": {m: scores}, "records": [r for p in parts for r in p["records"]]},
+          open(R / "trace_conflict.json", "w"), indent=2)
+lt.plot_scores({m: scores}, str(R / "trace_conflict"))
+plan = lt.build_scan_plan(scores, tail_k=4, preplateau_width=13, plateau_min_score_frac=0.65, plateau_eps=0.6,
+                          plateau_min_len=6, topk_fallback=8, rise_k=6, rise_min_layer=0, rise_max_layer=35)
+json.dump({"n_samples": used, "n_layers": nl, "trace_mode": "conflict", "position": "before_question", "patch_k": 16,
+           "plan_scores_source": {"mode": "single_metric", "metric": m, "weights": {m: 1.0}}, "scan_plan": plan},
+          open(R / "trace_conflict_scan_plan.json", "w"), indent=2)
+print("merged trace: used", used, "plan layers", plan["merged_unique_layers"])
+PY2
   [[ -s $R/trace_conflict_scan_plan.json ]]; mark layer_trace
 fi
 stop_after layer_trace
@@ -132,11 +173,11 @@ if ! done_ head_scan; then
       [[ -z "$L" ]] && return 0
       if (( $(el) > DEADLINE_MIN )); then log "gpu$gpu: deadline, not starting layer $L"; return 0; fi
       t=$(date +%s); log "gpu$gpu: layer $L start"
-      CUDA_VISIBLE_DEVICES=$gpu python head_scan_vqarad_mm_fastcache.py \
+      python head_scan_vqarad_mm_fastcache.py \
         --data_csv ./data/nc_cc_both_correct_rerun_tmp_train.csv \
         --image_root . \
         --model "$MODEL" \
-        --device cuda:0 \
+        --device auto \
         --dtype fp16 \
         --trace_mode conflict \
         --position before_question \
@@ -151,8 +192,7 @@ if ! done_ head_scan; then
     done
   }
   printf '%s\n' "${todo[@]:-}" | sed '/^$/d' > logs/queue
-  ngpu=$(nvidia-smi -L | wc -l)
-  for g in $(seq 0 $((ngpu - 1))); do worker "$g" & done
+  worker 0 & # one process on both T4s (one T4 runs out of memory)
   wait
   missing=(); for L in $ALL; do [[ -s $SCAN/layers/head_scan_L$L.json ]] || missing+=("$L"); done
   if (( ${#missing[@]} )); then log "head scan incomplete, missing layers: ${missing[*]} (rerun to continue)"; exit 0; fi
@@ -191,7 +231,7 @@ fi
 
 ablate() {  # $1 = split (train|val), $2 = gpu, $3 = "random" or ""
   local name="ablate_selected_heads_all_hulumed4b_$1${3:+_random}"
-  CUDA_VISIBLE_DEVICES=$2 python ablate_head.py \
+  python ablate_head.py \
     --data_csv ./data/nc_cc_both_correct_rerun_tmp_$1.csv \
     --image_root . \
     --model "$MODEL" \
@@ -202,13 +242,12 @@ ablate() {  # $1 = split (train|val), $2 = gpu, $3 = "random" or ""
     --mask_scope all \
     --keep_mode self \
     --dtype fp16 \
-    --device cuda:0 \
+    --device auto \
     --out_json $R/$name.json ${3:+--random_ablate --random_seed 42} > logs/$name.log 2>&1
 }
 if ! done_ ablate; then
   log "ablate_head.sh (val, selected) || ablate_head_random.sh (val, random)"
-  rc=0; ablate val 0 "" & a=$!; ablate val 1 random & b=$!
-  wait $a || rc=1; wait $b || rc=1
+  rc=0; ablate val 0 "" || rc=1; ablate val 1 random || rc=1
   tail -3 logs/ablate_selected_heads_all_hulumed4b_val.log logs/ablate_selected_heads_all_hulumed4b_val_random.log
   (( rc == 0 )) && mark ablate
 fi
@@ -222,7 +261,7 @@ if ! done_ eval; then
     --out_dir eval-results_vqarad_hulumed4b_all \
     --position before_question \
     --dtype auto \
-    --device_map cuda:0 \
+    --device_map auto \
     --limit 0 > logs/eval.log 2>&1 && mark eval
 fi
 log "done; stages: $(tr '\n' ' ' < STAGES)"
