@@ -62,6 +62,9 @@ stop_after() { [[ "${STOP_AFTER:-}" == "$1" ]] && { echo "STOP_AFTER=$1"; exit 0
 log() { echo "[$(date +%H:%M:%S) +$(el)m] $*"; }
 nvidia-smi --query-gpu=name,memory.total --format=csv || true
 log "stages already done: $(tr '\n' ' ' < STAGES)"
+# Heartbeat: every 5 min print the last progress line of every running step's log (tqdm uses \r).
+( while sleep 300; do for f in logs/*.log; do [ -f "$f" ] && [ $(( $(date +%s) - $(stat -c %Y "$f") )) -lt 300 ] \
+    && echo "[hb +$(el)m] $f: $(tail -c 400 "$f" | tr '\r' '\n' | grep -v '^\s*$' | tail -1)"; done; done ) &
 
 if ! done_ wrong; then
   log "generate_wrong_candidates"
@@ -84,7 +87,7 @@ if ! done_ filter; then
     --dtype fp16 \
     --device_map cuda:0 \
     --resize_max_side 672 \
-    --limit 0 2>&1 | tee logs/filter.log | grep -v "it/s\]$" || true
+    --limit 0 > logs/filter.log 2>&1 || true
   [[ -s data/nc_cc_both_correct_rerun_tmp.csv ]]; mark filter
 fi
 stop_after filter
@@ -110,7 +113,7 @@ if ! done_ layer_trace; then
     --plot_prefix $R/trace_conflict \
     --scan_plan_out $R/trace_conflict_scan_plan.json \
     --scan_plan_metric follow_conflict \
-    --device cuda:0 2>&1 | tee logs/layer_trace.log | grep -v "it/s\]$" || true
+    --device cuda:0 > logs/layer_trace.log 2>&1 || true
   [[ -s $R/trace_conflict_scan_plan.json ]]; mark layer_trace
 fi
 stop_after layer_trace
