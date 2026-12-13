@@ -17,6 +17,7 @@
 #   * head scan per layer (--layers L), then the per-layer files are concatenated into
 #     head_scan_merged_unique_layers.json with their sort key. Per-head numbers do not depend on other heads.
 # Env: CRAFT_LAYERS="12,13" to scan only those layers (for a second session in parallel);
+#      CRAFT_TRACE_CHUNKS (default "0 1 2 3 4 5 6 7"): layer-trace chunks this worker runs.
 #      DEADLINE_MIN (default 690): no new head-scan layer starts after this; STOP_AFTER=<stage> to end early.
 set -euo pipefail
 : "${OUT_DIR:?}"
@@ -115,7 +116,8 @@ import pandas as pd
 df = pd.read_csv("data/nc_cc_both_correct_rerun_tmp_train.csv"); n = 8
 for k in range(n): df.iloc[k::n].to_csv(f"data/train_chunk{k}.csv", index=False)
 PY2
-  for k in 0 1 2 3 4 5 6 7; do
+  # CRAFT_TRACE_CHUNKS: which chunks this worker runs, in order (lets two machines split the trace).
+  for k in ${CRAFT_TRACE_CHUNKS:-0 1 2 3 4 5 6 7}; do
     [[ -s $R/trace_chunks/trace_conflict_c$k.json ]] && continue
     if (( $(el) > DEADLINE_MIN - 110 )); then log "deadline: not starting trace chunk $k"; exit 0; fi
     log "layer_trace.sh chunk $k"; t=$(date +%s)
@@ -135,6 +137,8 @@ PY2
       || { log "trace chunk $k FAILED"; tail -20 logs/layer_trace_c$k.log; exit 1; }
     save
   done
+  missing=$(for k in 0 1 2 3 4 5 6 7; do [[ -s $R/trace_chunks/trace_conflict_c$k.json ]] || echo -n "$k "; done)
+  if [[ -n "$missing" ]]; then log "trace chunks still missing: $missing(another worker or a later session runs them)"; exit 0; fi
   python - $R <<'PY2'
 import json, sys, importlib.util
 from pathlib import Path
