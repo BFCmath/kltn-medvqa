@@ -30,6 +30,15 @@ W=${WORK_DIR:-/tmp}; R=$W/VCD
 [[ -d $R ]] || { git clone -q https://github.com/DAMO-NLP-SG/VCD "$R"; git -C "$R" checkout -q d6568ff; }
 cd "$R/experiments"
 mkdir -p checkpoints data/coco output
+# Path-only change: LLaVA's config names the vision tower "openai/clip-vit-large-patch14-336" (an HF id);
+# point it at the staged local snapshot so loading never needs the Hub cache lookup.
+CLIP=$(dirname "$(find /tmp/vcd/hf -path '*clip-vit-large-patch14-336*' -name config.json | head -1)")
+[[ -f "$CLIP/config.json" && -f "$CLIP/pytorch_model.bin" ]] || { echo "CLIP snapshot missing under /tmp/vcd/hf:"; find /tmp/vcd/hf -maxdepth 6 | head -20; exit 1; }
+L2=${WORK_DIR:-/tmp}/llava-v1.5-7b; mkdir -p "$L2"; for f in "$LLAVA"/*; do ln -sfn "$f" "$L2/"; done
+rm -f "$L2/config.json"
+$PY -c "import json,sys;d=json.load(open(sys.argv[1]));d['mm_vision_tower']=sys.argv[3];json.dump(d,open(sys.argv[2],'w'),indent=2)" "$LLAVA/config.json" "$L2/config.json" "$CLIP"
+echo "vision tower -> $CLIP"
+LLAVA=$L2
 ln -sfn "$LLAVA" checkpoints/llava-v1.5-7b; ln -sfn "$COCO" data/coco/val2014
 
 run() {  # name, type, seed, then extra flags
