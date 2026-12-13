@@ -83,6 +83,9 @@ def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str,
 
     out = Path("/kaggle/working/outputs"); out.mkdir(parents=True, exist_ok=True)
     src_dir = Path("/tmp/kltn/src")
+    # Modal can reuse a warm container for the next call: clear the last call's checkout and result.
+    import shutil; shutil.rmtree("/tmp/kltn", ignore_errors=True)
+    (out / "result.json").unlink(missing_ok=True)
     t0 = time.time(); summary = {"job": job, "name": name, "ref": ref, "env": job_env, "inputs": inputs}
     with open(out / "run.log", "a") as log:
         code = _sh(f"git clone --depth 1 --branch {shlex.quote(ref)} --recurse-submodules --shallow-submodules "
