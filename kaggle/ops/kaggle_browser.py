@@ -376,23 +376,30 @@ def cancel_sessions_for_account(
             if s["status"] not in target_statuses:
                 skipped.append(s)
                 continue
+            if s["status"] == "ACTIVE" and re.search(r"successful|complete|error|cancel", s.get("raw", "") or str(s), re.I):
+                skipped.append(s)  # a finished version still listed in the panel: nothing to stop
+                continue
             if dry_run:
                 cancelled.append({**s, "action": "dry_run"})
                 continue
 
             # Click "More options for <kernel>" -> "Stop Session"
+            # Several rows of one kernel (e.g. a finished version and a running one) share the same
+            # "More options for <kernel>" label: click the button of *this* row (nth with that label).
+            nth = sum(1 for o in sessions[: sessions.index(s)] if o.get("aria_label") == s["aria_label"])
             clicked_more = page.evaluate(
-                """(aria) => {
+                """([aria, nth]) => {
                     const panel = document.getElementById("active-events-panel");
                     if (!panel) return false;
-                    const b = [...panel.querySelectorAll("button")].find(
+                    const bs = [...panel.querySelectorAll("button")].filter(
                         el => el.getAttribute("aria-label") === aria
                     );
+                    const b = bs[nth];
                     if (!b) return false;
                     b.click();
                     return true;
                 }""",
-                s["aria_label"],
+                [s["aria_label"], nth],
             )
             if not clicked_more:
                 cancelled.append({**s, "action": "error", "error": "More options button not found"})
