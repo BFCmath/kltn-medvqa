@@ -73,6 +73,17 @@ Flip rate given the no-cue answer was correct (paper's metric):
 | VIPER | 0.545 | 0.412 | 0.557 | 0.277 | 0.345 | 0.376 | 338 |
 | trust_image | 0.613 on 235 items only (cut off) | | | | | | |
 
+**Sweep, CRAFT-cue, vanilla only** (splits A and B both ran vanilla before the 12 h stop; merged, 3,642 items).
+CFR = share of no-cue-correct answers that flip under a conflicting cue (CRAFT's metric), %:
+
+| Dataset | before_q | before_a | prefix | no-cue accuracy |
+|---|---|---|---|---|
+| SLAKE (316 pairs) | 16.9 | 63.5 | 27.8 | 0.807 |
+| VQA-RAD (205 pairs) | 10.1 | 72.7 | 36.2 | 0.732 |
+
+**Sweep, Med-R² split A, vanilla partial** (2,517 of 3,343 items, file order): clean 0.503, no_control 0.776,
+wrong_q 0.711. Not representative until complete.
+
 Files: `outputs/kaggle/kltn-sweep-medvigil-4bi-b/outputs/medvigil-4b-instruct/` (git-ignored). Kaggle keeps
 `/kaggle/working` when it stops a run at 12 h, so a later run can resume from these files.
 
