@@ -168,6 +168,22 @@ PY2
 fi
 stop_after layer_trace
 
+if ! done_ head_scan && [[ ${CRAFT_SCAN:-layers} == ckpt ]]; then
+  # Their accel scan (same flags, same math) through jobs/craft_headscan_ckpt.py: every head is saved as it
+  # finishes, so a time limit only pauses it, and heads can be split across machines (CRAFT_SHARD=k/N).
+  sh=${CRAFT_SHARD:-0/1}
+  log "head scan (accel, checkpointed) phase ${CRAFT_PHASE:-auto} shard $sh, dtype $DT"; t=$(date +%s)
+  python -u "$ROOT/jobs/craft_headscan_ckpt.py" --craft_dir "$STATE" --phase "${CRAFT_PHASE:-auto}" \
+    --ckpt_dir "$SCAN/ckpt" --shard "${sh%/*}" --nshards "${sh#*/}" --deadline_min "${CRAFT_SCAN_DEADLINE_MIN:-0}" \
+    --data_csv ./data/nc_cc_both_correct_rerun_tmp_train.csv --image_root . --model "$MODEL" --device auto \
+    --dtype $DT --trace_mode conflict --position before_question --metrics follow_conflict \
+    --plan ./$R/trace_conflict_scan_plan.json --plan_out_dir $SCAN --coarse_limit 60 --coarse_topk 80 \
+    >> logs/head_scan_ckpt.log 2>&1 \
+    || { log "checkpointed head scan FAILED"; tail -30 logs/head_scan_ckpt.log; exit 1; }
+  printf 'head_scan_ckpt\tmin=%s\n' $(( ($(date +%s) - t) / 60 )) >> timings.tsv
+  if [[ -s $SCAN/head_scan_merged_unique_layers.json ]]; then mark head_scan; save
+  else log "head scan paused (resume, or merge other shards' $SCAN/ckpt/*.jsonl)"; save; exit 0; fi
+fi
 if ! done_ head_scan && [[ ${CRAFT_SCAN:-layers} == accel ]]; then
   # Their scripts/head_scan_accel.sh, flags unchanged: coarse pass over all plan heads on 60 samples,
   # full scoring of the top 80. One process (the coarse ranking is global); writes the merged file itself.
