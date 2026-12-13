@@ -8,7 +8,7 @@ Code is on branch `competitor-sweep` (pushed to origin).
 | Track | State |
 |---|---|
 | Code (benchmarks, 10 methods, driver, repro scripts) | **Done**: 22 unit tests pass; end-to-end smoke run on a tiny Qwen3-VL passes for every benchmark and method. |
-| Data staging on Kaggle | **Done**: MedVIGIL, EchoBench, Med-R², Hulu-Med-4B. MedQA-MM blocked (needs your yes on its source terms). |
+| Data staging on Kaggle | **Done**: MedVIGIL, EchoBench, Med-R², Hulu-Med-4B. **MedQA-MM**: terms accepted 2026-12-13; private staging kernel `phandai/kltn-stage-medqa-mm` running (authors' rebuild script, 1,000 items × 4 input ablations: full / no_image / no_stem / options_only). Sweep kernels `kltn-sweep-medqa-mm-4bi-{a,b}` built; launch after staging and the fp16 speed test. |
 | Sweep (Qwen3-VL-4B × benchmark × method) | **Relaunched 20:55** with auto-cancel after 10 min in queue; no results yet. |
 | Reproduce competitors' numbers | HD-AS (4th launch, on hcmuser) and CRAFT Hulu-Med-4B (phandai) relaunched. SPRG: needs a big GPU. PCCD / VIPER: not reproducible. |
 
@@ -117,7 +117,6 @@ Files: `outputs/kaggle/kltn-sweep-medvigil-4bi-b/outputs/medvigil-4b-instruct/` 
    After the browser sign-in, the agent uses `colab ssh -s t4 -- <cmd>`, `colab exec`, `colab download` and `colab stop`.
    Staged benchmarks go on your Google Drive once (`colab drivemount`), so runs don't re-download.
 2. **pthnhan**: sign in once with `kaggle-cancel login pthnhan`; then it can be checked and reconciled like hcmuser (2 more GPU slots).
-3. **MedQA-MM source terms**: yes/no to stage it (private Kaggle only).
 4. Optional: make the phandai staged outputs shareable, so sweeps can run on other accounts.
 
 ## Next steps (agent)
