@@ -37,7 +37,10 @@ rm -f "$M2/preprocessor_config.json"
 python -c "import json,sys;d=json.load(open(sys.argv[1]));d['image_processor_type']='Qwen2VLImageProcessor';json.dump(d,open(sys.argv[2],'w'))" "$MODEL/preprocessor_config.json" "$M2/preprocessor_config.json"
 MODEL=$M2
 export PYTHONUNBUFFERED=1 HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1
-export VLM_MULTI_GPU=1 VLM_MAX_MEMORY_JSON='{"0":"13GiB","1":"13GiB"}' PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+export PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
+if (( $(nvidia-smi -L | wc -l) > 1 )); then   # 2x T4 on Kaggle; one 24 GB L4 on Modal holds the 7B model
+  export VLM_MULTI_GPU=1 VLM_MAX_MEMORY_JSON='{"0":"13GiB","1":"13GiB"}'
+fi
 
 R=${WORK_DIR:-/tmp}/hdas-medical-vlm
 [[ -d $R ]] || { git clone -q https://github.com/MengRes/hdas-medical-vlm "$R"; git -C "$R" checkout -q "$HDAS_COMMIT"; }
@@ -90,6 +93,7 @@ CFG=medical/methods/hdas/configs
 step() {  # name, then the command
   local n=$1; shift
   grep -qx "$n" "$STATE/STEPS" && { echo "skip $n"; return 0; }
+  [[ -z "${HDAS_STEPS:-}" || " $HDAS_STEPS " == *" $n "* ]] || { echo "not in HDAS_STEPS: $n"; return 0; }
   echo "[$(date +%H:%M:%S)] $n: $*"; local t=$(date +%s)
   if "$@" > "$STATE/$n.log" 2>&1; then
     echo "$n" >> "$STATE/STEPS"; printf '%s\tmin=%s\n' "$n" $(( ($(date +%s) - t) / 60 )) >> "$STATE/timings.tsv"

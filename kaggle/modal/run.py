@@ -1,8 +1,9 @@
 """Run a jobs/<job>.sh on Modal exactly like a Kaggle kernel would.
 
 Mapping (one Modal Volume "kltn-runs" per workspace):
-  /kaggle/working        -> /runs/<name>          (persists: re-running the same --name resumes)
-  /kaggle/input/<x>      -> /runs/<x>             (earlier runs or uploaded datasets, like kernel_sources)
+  The volume is mounted at /kaggle/input, so every staged folder /kaggle/input/<x> is a real directory
+  (jobs locate inputs with `find`, which does not follow symlinks). --inputs only checks they exist.
+  /kaggle/working        -> /kaggle/input/<name>  (persists: re-running the same --name resumes)
   /kaggle/working/outputs                         small results (OUT_DIR), same as on Kaggle
 
 Usage (from the repo root; push the branch first, the job clones it like the Kaggle runner):
@@ -54,19 +55,16 @@ def _sh(cmd: str, log, env=None, cwd=None) -> int:
     return p.wait()
 
 
-@app.function(volumes={"/runs": VOL}, timeout=24 * 3600)
+@app.function(volumes={"/kaggle/input": VOL}, timeout=24 * 3600)
 def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str, str]) -> dict:
-    work = Path("/runs") / name
+    work = Path("/kaggle/input") / name
     work.mkdir(parents=True, exist_ok=True)
-    Path("/kaggle/input").mkdir(parents=True, exist_ok=True)
     if Path("/kaggle/working").exists() or Path("/kaggle/working").is_symlink():
         os.remove("/kaggle/working")
     os.symlink(work, "/kaggle/working")
     for x in inputs:
-        src = Path("/runs") / x
-        if not src.exists():
+        if not (Path("/kaggle/input") / x).is_dir():
             raise FileNotFoundError(f"input {x!r} not in volume kltn-runs")
-        os.symlink(src, f"/kaggle/input/{x}")
 
     stop = threading.Event()
 
@@ -88,7 +86,7 @@ def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str,
             summary["commit"] = subprocess.run(["git", "-C", str(src_dir), "rev-parse", "HEAD"],
                                                capture_output=True, text=True).stdout.strip()
             _sh("nvidia-smi --query-gpu=name,memory.total --format=csv,noheader || true", log)
-            _sh("find /kaggle/input/ -maxdepth 3 | head -30", log)
+            _sh("find /kaggle/input/ -maxdepth 2 | head -30", log)
             env = dict(os.environ, OUT_DIR=str(out), WORK_DIR="/tmp/kltn", HF_HOME="/tmp/kltn/hf",
                        PYTHONPATH=str(src_dir), KLTN_PLATFORM="modal", **job_env)
             code = _sh(f"bash jobs/{job}.sh", log, env=env, cwd=src_dir)
