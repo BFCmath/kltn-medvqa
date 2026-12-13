@@ -17,6 +17,8 @@
 #   * head scan per layer (--layers L), then the per-layer files are concatenated into
 #     head_scan_merged_unique_layers.json with their sort key. Per-head numbers do not depend on other heads.
 # Env: CRAFT_LAYERS="12,13" to scan only those layers (for a second session in parallel);
+#      CRAFT_SCAN=accel: their head_scan_accel.sh instead of the full per-layer scan.
+#      CRAFT_DTYPE (default fp16): head scan + ablation dtype (bf16 = theirs, needs a GPU with native bf16).
 #      CRAFT_TRACE_CHUNKS (default "0 1 2 3 4 5 6 7"): layer-trace chunks this worker runs.
 #      DEADLINE_MIN (default 690): no new head-scan layer starts after this; STOP_AFTER=<stage> to end early.
 set -euo pipefail
@@ -24,6 +26,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T0=$(date +%s)
 DEADLINE_MIN=${DEADLINE_MIN:-690}
+DT=${CRAFT_DTYPE:-fp16}   # head scan + ablation dtype: theirs is bf16; T4 has no native bf16, L4 (Modal) does
 MODEL=$(dirname "$(find /kaggle/input -path '*hulumed-4b*' -name config.json | head -1)")
 SRC=$(dirname "$(find /kaggle/input -name vqa_rad_closed_all.csv | head -1)")
 [[ -f "$MODEL/config.json" && -f "$SRC/vqa_rad_closed_all.csv" && -d "$SRC/VQA_RAD_Image_Folder" ]]
@@ -53,7 +56,7 @@ cat > DEVIATIONS.md <<'EOF'
 Commands and flags from third_party/CRAFT/VQA_RAD/Hulu-med/scripts/*.sh. Changes:
 - model / image / data paths; --position before_question in every step (their .sh files mix positions).
 - input: VQA-RAD closed questions (train+test), wrong answers from their generate_wrong_candidates.py, no manual edits.
-- head_scan and ablate_head: --dtype fp16 (theirs: bf16; T4 has no native bf16).
+- head_scan and ablate_head: --dtype fp16 on Kaggle T4 (theirs: bf16; T4 has no native bf16); bf16 on Modal L4.
 - --device auto (both T4s) where their scripts say cuda:0 (one 15 GB T4 runs out of memory).
 - layer trace: 8 chunks of the train CSV, layer_scores merged by weighted mean, plan from their build_scan_plan().
 - head scan: their --layers mode, one layer per process; per-layer results concatenated
@@ -165,6 +168,28 @@ PY2
 fi
 stop_after layer_trace
 
+if ! done_ head_scan && [[ ${CRAFT_SCAN:-layers} == accel ]]; then
+  # Their scripts/head_scan_accel.sh, flags unchanged: coarse pass over all plan heads on 60 samples,
+  # full scoring of the top 80. One process (the coarse ranking is global); writes the merged file itself.
+  log "head scan (their accel script), dtype $DT"; t=$(date +%s)
+  python head_scan_vqarad_mm_fastcache_accel.py \
+    --data_csv ./data/nc_cc_both_correct_rerun_tmp_train.csv \
+    --image_root . \
+    --model "$MODEL" \
+    --device auto \
+    --dtype $DT \
+    --trace_mode conflict \
+    --position before_question \
+    --metrics follow_conflict \
+    --plan ./$R/trace_conflict_scan_plan.json \
+    --plan_out_dir $SCAN \
+    --limit 0 \
+    --coarse_limit 60 \
+    --coarse_topk 80 > logs/head_scan_accel.log 2>&1 \
+    || { log "accel head scan FAILED"; tail -30 logs/head_scan_accel.log; exit 1; }
+  printf 'head_scan_accel\tmin=%s\n' $(( ($(date +%s) - t) / 60 )) >> timings.tsv
+  [[ -s $SCAN/head_scan_merged_unique_layers.json ]]; mark head_scan; save
+fi
 if ! done_ head_scan; then
   ALL=$(python -c "import json;print(' '.join(map(str,json.load(open('$R/trace_conflict_scan_plan.json'))['scan_plan']['merged_unique_layers'])))")
   WANT=${CRAFT_LAYERS:+$(echo "$CRAFT_LAYERS" | tr ',' ' ')}; WANT=${WANT:-$ALL}
@@ -183,7 +208,7 @@ if ! done_ head_scan; then
         --image_root . \
         --model "$MODEL" \
         --device auto \
-        --dtype fp16 \
+        --dtype $DT \
         --trace_mode conflict \
         --position before_question \
         --metrics follow_conflict \
@@ -246,7 +271,7 @@ ablate() {  # $1 = split (train|val), $2 = gpu, $3 = "random" or ""
     --metrics follow_conflict \
     --mask_scope all \
     --keep_mode self \
-    --dtype fp16 \
+    --dtype $DT \
     --device auto \
     --out_json $R/$name.json ${3:+--random_ablate --random_seed 42} > logs/$name.log 2>&1
 }
