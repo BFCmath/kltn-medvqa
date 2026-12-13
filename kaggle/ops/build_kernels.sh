@@ -43,6 +43,12 @@ for bench in medvigil echobench medr2; do
        --env METHODS=$methods --env LIMIT=$limit
   done
 done
+for s in a b; do   # MedQA-MM: 1,000 cases x 4 input ablations; private staging, so phandai only
+  methods=$SPLIT_A; [[ $s == b ]] && methods=$SPLIT_B
+  mk kltn-sweep-medqa-mm-4bi-$s sweep "${T4[@]}" --model $Q3_4B --kernel-source $OWNER/kltn-stage-medqa-mm \
+     --env BENCH=medqa_mm --env DATA_SLUG=kltn-stage-medqa-mm --env MODEL_VARIATION=4b-instruct \
+     --env METHODS=$methods --env LIMIT=0
+done
 
 # --- reproduction of the competitors' own numbers ------------------------------------------
 # HDAS_DTYPE=bf16: in fp16 every Qwen2.5-VL-7B logit was NaN (run of 2026-12-12), so all preds were "no".
