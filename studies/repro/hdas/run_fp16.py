@@ -1,6 +1,7 @@
 """Run HD-AS's CLI on T4 with a chosen dtype, keeping the upstream eager loader.
 
 HDAS_DTYPE: fp16 (default; T4 has no native bf16), bf16 or fp32.
+HDAS_VISION_ATTN: attention for the vision tower only (default sdpa; "" = upstream eager).
 HDAS_DIAG_N: print the first N yes/no forward results per process (default 8), with a
 running count of non-finite logits. Upstream sets the ground truth of every biased
 prompt to "no", so a model that answers "no" to everything (e.g. NaN logits in fp16,
@@ -23,10 +24,34 @@ DTYPE = DTYPES[os.environ.get("HDAS_DTYPE", "fp16")]
 DIAG_N = int(os.environ.get("HDAS_DIAG_N", "8"))
 
 
+VISION_ATTN = os.environ.get("HDAS_VISION_ATTN", "sdpa")  # "" keeps upstream eager
+
+
+def _vision_tower(obj):
+    for path in ("visual", "model.visual"):
+        cur = obj
+        for part in path.split("."):
+            cur = getattr(cur, part, None)
+        if cur is not None:
+            return cur
+    return None
+
+
 @wraps(load_vlm)
 def load_with_dtype(*args, **kwargs):
     kwargs["torch_dtype"] = DTYPE
-    return load_vlm(*args, **kwargs)
+    out = load_vlm(*args, **kwargs)
+    # HD-AS rescales language-model heads only. The vision encoder's eager attention at full
+    # VQA-RAD resolution needs ~5GiB of activations on one T4 (OOM), and SDPA computes the same
+    # attention without the extra fp32 softmax copy, so switch only the vision tower.
+    if VISION_ATTN:
+        for obj in out if isinstance(out, (tuple, list)) else (out,):
+            visual = _vision_tower(obj)
+            if visual is not None and getattr(visual, "config", None) is not None:
+                visual.config._attn_implementation = VISION_ATTN
+                print(f"[diag] vision tower attention -> {visual.config._attn_implementation}", flush=True)
+                break
+    return out
 
 
 def with_diagnostics(fn):

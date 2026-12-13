@@ -19,11 +19,12 @@ if [[ "$(git -C "$UPSTREAM" rev-parse HEAD 2>/dev/null || true)" != "$PIN" ]]; t
 fi
 OUT="$OUT_DIR/hdas"
 mkdir -p "$OUT"
-export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLM_MULTI_GPU=1
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 VLM_MULTI_GPU=1 PYTORCH_CUDA_ALLOC_CONF=expandable_segments:True
 if [[ -z "${VLM_MAX_MEMORY_JSON:-}" ]]; then
   # GPU 0 also holds the vision tower and the eager-attention activations: with 13GiB of weights
   # on it, a large VQA-RAD image OOMed (needed 2.76GiB more). Put most layers on GPU 1.
-  export VLM_MAX_MEMORY_JSON='{"0":"7GiB","1":"13GiB"}'
+  # 7GiB on GPU 0 still OOMed in the vision tower, so keep only ~4GiB of weights there.
+  export VLM_MAX_MEMORY_JSON='{"0":"4GiB","1":"12.5GiB"}'
 fi
 # Steps and datasets are selectable because in bf16 on T4 one full pass over SLAKE takes ~5h,
 # so everything does not fit in one 12h Kaggle session.
