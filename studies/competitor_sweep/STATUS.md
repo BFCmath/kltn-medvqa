@@ -51,6 +51,30 @@ SPRG moved to B there, since that benchmark has no ROI boxes.
 | repro-hdas #1 | model not mounted | Qwen2.5-VL 7b-instruct instance version is `/2`, not `/1` |
 | repro-hdas #2, #3 | `Unrecognized image processor` | Kaggle's mirror names a nonexistent class `Qwen2_5_VLImageProcessor`. Attempt #2's fix only filled a missing key; #4 overwrites it with `Qwen2VLImageProcessor` (0d8b2e2) |
 | medvigil/echobench via control plane | rejected | phandai's direct pushes already used its 2 GPU sessions; the control plane can't see those. Now pushed directly with `pushq.sh` |
+| repro-hdas (fp16) | every logit NaN, so every answer "no"; identify: "No scores" | `HDAS_DTYPE=bf16` (20e6ad9) |
+| repro-hdas (bf16) | SLAKE done; VQA-RAD OOM on GPU 0 in the vision tower's eager attention (full-res images) | 4 GiB of weights on GPU 0, SDPA for the vision tower only (11f88ce); work split over two kernels because bf16 needs ~5 h per SLAKE pass |
+| sweep (all) | ~10–12 s/item in bf16 with the whole 4B model on GPU 0 (2nd T4 idle): 5–6 methods can't fit in 12 h | Clean stop at 650 min (5fff462). Speed plan waiting on you |
+
+## Results so far
+
+**HD-AS reproduction, Qwen2.5-VL-7B, authors' released heads, bf16 on 2×T4 (2026-12-13).**
+Flip rate given the no-cue answer was correct (paper's metric):
+
+| Dataset | Ours: before → after | Paper: before → after | Note |
+|---|---|---|---|
+| SLAKE (355) | 38.73 → 29.64 (Δ 9.09; fixed 9.09, introduced 0) | 51.46 → 34.60 | accuracy with no cue 0.744. Per-item file lost (failed run); numbers from `outputs/kaggle/kltn-repro-hdas-bf16/run.log` |
+| VQA-RAD (251; paper 239) | running | 75.18 → 45.16 | |
+
+**Sweep, Qwen3-VL-4B-Instruct, MedVIGIL split B (1,599 items; run stopped by Kaggle's 12 h limit, outputs kept).**
+
+| Method | Accuracy | negation | halluc_trap | roi_masked | roi_only | specificity_drop | minutes |
+|---|---|---|---|---|---|---|---|
+| vanilla | 0.560 | 0.309 | 0.630 | 0.403 | 0.277 | 0.459 | 330 |
+| VIPER | 0.545 | 0.412 | 0.557 | 0.277 | 0.345 | 0.376 | 338 |
+| trust_image | 0.613 on 235 items only (cut off) | | | | | | |
+
+Files: `outputs/kaggle/kltn-sweep-medvigil-4bi-b/outputs/medvigil-4b-instruct/` (git-ignored). Kaggle keeps
+`/kaggle/working` when it stops a run at 12 h, so a later run can resume from these files.
 
 ## What each competitor used in its own paper
 
