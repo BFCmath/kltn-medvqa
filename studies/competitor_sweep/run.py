@@ -72,6 +72,12 @@ def main():
     ap.add_argument("--deadline-min", type=float, default=0,
                     help="stop cleanly after this many minutes (0 = no limit); Kaggle kills a session at 12h "
                          "and the outputs of a killed run may be lost, so stop early and keep the partial results")
+    ap.add_argument("--dtype", default=None, help="float16 | bfloat16 | float32 (default: bf16 if supported). "
+                    "T4 has no native bf16, so float16 is several times faster there")
+    ap.add_argument("--shard", default="0/1", help="i/n: run only case groups whose index %% n == i; "
+                    "writes <method>.s<i>.jsonl so two processes (one per GPU) can share the out dir")
+    ap.add_argument("--merge", action="store_true", help="no model: merge shard files into <method>.jsonl "
+                    "and write summary.json")
     args = ap.parse_args()
     deadline = time.time() + args.deadline_min * 60 if args.deadline_min > 0 else float("inf")
 
@@ -81,7 +87,15 @@ def main():
     bench = bench_module(args.bench)
     items, calib = split_items(bench, args.data_root, args.limit, args.calib)
     args.out.mkdir(parents=True, exist_ok=True)
-    rt = QwenVLRuntime.from_pretrained(args.model_dir, is_thinking=args.thinking)
+    if args.merge:
+        return merge(args, bench, items)
+    shard_i, shard_n = (int(x) for x in args.shard.split("/"))
+    suffix = f".s{shard_i}" if shard_n > 1 else ""
+    if shard_n > 1:
+        groups = sorted({it.pair_id or it.item_id for it in items})
+        mine = {g for k, g in enumerate(groups) if k % shard_n == shard_i}
+        items = [it for it in items if (it.pair_id or it.item_id) in mine]
+    rt = QwenVLRuntime.from_pretrained(args.model_dir, is_thinking=args.thinking, dtype=args.dtype)
     m = getattr(rt, "model", None)
     print(f"[load] dtype={getattr(m, 'dtype', '?')} "
           f"devices={sorted({str(v) for v in (getattr(m, 'hf_device_map', None) or {}).values()})} "
@@ -100,7 +114,7 @@ def main():
         budget = max(max_new, 512) if name in LONG_OUTPUT else max_new
         started = time.time()
         meta = method.setup(rt, calib, bench.render) or {}
-        path = args.out / f"{name}.jsonl"
+        path = args.out / f"{name}{suffix}.jsonl"
         done = set()
         if path.exists():
             done = {json.loads(line)["item_id"] for line in path.open()}
@@ -133,8 +147,36 @@ def main():
         manifest["methods"][name] = {"setup": meta, "minutes": round((time.time() - started) / 60, 1),
                                      "partial": partial, "n_rows": len(rows),
                                      "summary": summarize(args.bench, rows, baseline=baseline_rows(args.out, name))}
-        (args.out / "summary.json").write_text(json.dumps(manifest, indent=2, default=str))
+        (args.out / f"summary{suffix}.json").write_text(json.dumps(manifest, indent=2, default=str))
         print(json.dumps({name: manifest["methods"][name]["summary"]}, default=str), flush=True)
+
+
+def merge(args, bench, items):
+    """Combine <method>.s*.jsonl (and an existing <method>.jsonl) into <method>.jsonl; vanilla first,
+    so other methods' summaries can use it as the baseline."""
+    from studies.competitor_sweep.benchmarks.metrics import summarize
+    wanted = {it.item_id for it in items}
+    names = args.methods.split(",")
+    names = (["vanilla"] if "vanilla" in names else []) + [n for n in names if n != "vanilla"]
+    manifest = {"bench": args.bench, "model_dir": str(args.model_dir), "thinking": args.thinking,
+                "n_items": len(items), "methods": {}}
+    for name in names:
+        rows = {}
+        for path in sorted(args.out.glob(f"{name}.s*.jsonl")) + [args.out / f"{name}.jsonl"]:
+            if path.exists():
+                for line in path.open():
+                    row = json.loads(line)
+                    rows.setdefault(row["item_id"], row)
+        if not rows:
+            manifest["methods"][name] = {"skipped": "no rows"}
+            continue
+        merged = [rows[k] for k in sorted(rows)]
+        (args.out / f"{name}.jsonl").write_text("".join(json.dumps(r) + "\n" for r in merged))
+        manifest["methods"][name] = {"n_rows": len(merged), "partial": len(wanted - set(rows)) > 0,
+                                     "summary": summarize(args.bench, merged,
+                                                          baseline=baseline_rows(args.out, name))}
+        print(json.dumps({name: manifest["methods"][name]}, default=str), flush=True)
+    (args.out / "summary.json").write_text(json.dumps(manifest, indent=2, default=str))
 
 
 if __name__ == "__main__":
