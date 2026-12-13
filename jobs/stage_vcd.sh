@@ -13,7 +13,7 @@ python -m pip install -q uv
 export UV_PYTHON_INSTALL_DIR=/tmp/vcd/py
 uv python install 3.9
 uv venv /tmp/vcd/env --python 3.9
-VIRTUAL_ENV=/tmp/vcd/env uv pip install -r /tmp/VCD/requirements.txt pillow tqdm
+uv pip install --python /tmp/vcd/env/bin/python -r /tmp/VCD/requirements.txt pillow tqdm
 /tmp/vcd/env/bin/python -c "import torch, transformers; print(torch.__version__, transformers.__version__)"
 HF_HUB_DISABLE_XET=1 /tmp/vcd/env/bin/python -c "
 from huggingface_hub import snapshot_download
