@@ -18,6 +18,11 @@ COCO=$(find /kaggle/input -type d -name coco_val2014 | head -1)
 LLAVA=$(dirname "$(find /kaggle/input -path '*llava-v1.5-7b*' -name config.json | head -1)")
 [[ -f "$ENV_TAR" && -d "$COCO" && -f "$LLAVA/config.json" ]]
 [[ -x /tmp/vcd/env/bin/python ]] || tar -C / -xzf "$ENV_TAR"
+# Their requirements.txt pins torch 2.0.1 but not numpy; numpy 2.x breaks torch 2.0 ("Could not infer dtype of
+# numpy.float32"), so keep numpy 1.x (what torch 2.0.1 was built against).
+/tmp/vcd/env/bin/python -c "import numpy,sys;sys.exit(int(numpy.__version__.split('.')[0])>=2)" \
+  || VIRTUAL_ENV=/tmp/vcd/env uv pip install --python /tmp/vcd/env/bin/python -q "numpy<2" \
+  || /tmp/vcd/env/bin/python -m pip install -q "numpy<2"
 PY=/tmp/vcd/env/bin/python
 # transformers 4.31 / its huggingface_hub read TRANSFORMERS_CACHE / HUGGINGFACE_HUB_CACHE, not HF_HUB_CACHE,
 # and the runner sets HF_HOME elsewhere: point all of them at the staged CLIP cache.
