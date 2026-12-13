@@ -65,6 +65,11 @@ def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str,
     for x in inputs:
         if not (Path("/kaggle/input") / x).is_dir():
             raise FileNotFoundError(f"input {x!r} not in volume kltn-runs")
+    # Modal mounts the volume through a symlink; plain `find /kaggle/input` would not enter it.
+    # Jobs call `find /kaggle/input ...`, so put a find in front that follows command-line symlinks (-H).
+    shim = Path("/usr/local/bin/find")
+    shim.write_text('#!/bin/sh\ncase "$1" in -H|-L|-P) exec /usr/bin/find "$@";; esac\nexec /usr/bin/find -H "$@"\n')
+    shim.chmod(0o755)
 
     stop = threading.Event()
 
@@ -89,7 +94,7 @@ def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str,
             _sh("find /kaggle/input/ -maxdepth 2 | head -30", log)
             env = dict(os.environ, OUT_DIR=str(out), WORK_DIR="/tmp/kltn", HF_HOME="/tmp/kltn/hf",
                        PYTHONPATH=str(src_dir), KLTN_PLATFORM="modal", **job_env)
-            code = _sh(f"bash jobs/{job}.sh", log, env=env, cwd=src_dir)
+            code = _sh(f"bash {'-x ' if job_env.get('KLTN_XTRACE') else ''}jobs/{job}.sh", log, env=env, cwd=src_dir)
         summary["exit_code"] = code
         summary["minutes"] = round((time.time() - t0) / 60, 1)
     import json
