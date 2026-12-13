@@ -55,7 +55,7 @@ def _sh(cmd: str, log, env=None, cwd=None) -> int:
     return p.wait()
 
 
-@app.function(volumes={"/kaggle/input": VOL}, timeout=24 * 3600)
+@app.function(volumes={"/kaggle/input": VOL}, timeout=24 * 3600, max_inputs=1)  # fresh container per run: warm reuse kept stale volume views
 def run_job(job: str, name: str, ref: str, inputs: list[str], job_env: dict[str, str]) -> dict:
     # A reused warm container keeps its old view of the volume: pick up files written since (e.g. synced shards).
     try:
