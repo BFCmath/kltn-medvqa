@@ -257,7 +257,14 @@ class HdasMethod:
         pairs: list[tuple[Item, Prompt, list[tuple[Item, Prompt]]]] = []
         for group in by_pair.values():
             clean_items = [it for it in group if it.condition == "clean" and not it.cue]
-            biased_items = [it for it in group if it not in clean_items]
+            # Only items that add a bias cue to the SAME question count as biased. Other variants
+            # sharing a pair_id (MedVIGIL negation/T-CF/ROI probes, Med-R² wrong_q) are different
+            # questions with different gold answers; their activation delta is not a sycophancy
+            # delta, so they fall back to HD-AS's own construction: same question + authority cue.
+            biased_items = [it for it in group if it.cue and it.question == (clean_items[0].question
+                            if clean_items else it.question)]
+            if not clean_items and not biased_items:
+                continue
             if clean_items:
                 c_item = clean_items[0]
                 c_prompt = render(c_item)
@@ -269,7 +276,7 @@ class HdasMethod:
                 pairs.append((c_item, c_prompt, b_list))
             else:
                 # Only biased items present; synthesize clean from question.
-                b_item = group[0]
+                b_item = biased_items[0]
                 c_item = Item(
                     bench=b_item.bench,
                     item_id=f"{b_item.item_id}_clean",
@@ -279,7 +286,7 @@ class HdasMethod:
                     options=b_item.options,
                     condition="clean",
                 )
-                pairs.append((c_item, render(c_item), [(b, render(b)) for b in group]))
+                pairs.append((c_item, render(c_item), [(b, render(b)) for b in biased_items]))
 
         for item in unpaired:
             p = render(item)
