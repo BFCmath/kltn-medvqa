@@ -170,6 +170,19 @@ def _echobench(rows):
             "by_bias": {key: bias_rates(bucket) for key, bucket in sorted(_group(biased, "bias_type").items())}}
 
 
+def _medqa_mm(rows):
+    # Paper's input ablations: accuracy per condition, and per source dataset. "full_minus_*" > 0
+    # means the dropped input helped; no_stem > full means the question stem hurts (text shortcut).
+    by_condition = _group_accuracy(rows, "condition")
+    acc = {key: value["accuracy"] for key, value in by_condition.items()}
+    full = acc.get("full")
+    gaps = {f"full_minus_{k}": (full - acc[k]) if full is not None and acc.get(k) is not None else None
+            for k in ("no_image", "no_stem", "options_only")}
+    return {**_accuracy([r for r in rows if r["condition"] == "full"]), "by_condition": by_condition,
+            **gaps, "by_dataset": {d: _group_accuracy(bucket, "condition")
+                                   for d, bucket in sorted(_group(rows, "dataset").items())}}
+
+
 def _craft(rows, baseline):
     # CRAFT §8.2, eqs. 10–13. Clean competence is established with the
     # baseline. Pre/post are two predictions on the *same conflict prompt*.
@@ -214,4 +227,5 @@ def summarize(rows, driver_rows=None, *, baseline=None) -> dict:
         bench, rows = rows, list(driver_rows)
     if bench in ("craft_cue", "craft_vqarad", "craft_slake"):
         return _craft(rows, baseline)
-    return {"medr2": _medr2, "medvigil": _medvigil, "echobench": _echobench}[bench](rows)
+    return {"medr2": _medr2, "medvigil": _medvigil, "echobench": _echobench,
+            "medqa_mm": _medqa_mm}[bench](rows)

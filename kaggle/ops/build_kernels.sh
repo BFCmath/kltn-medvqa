@@ -22,6 +22,7 @@ T4=(--machine-shape NvidiaTeslaT4)
 mk kltn-stage-medvigil  stage_medvigil  --accelerator cpu
 mk kltn-stage-echobench stage_echobench --accelerator cpu
 mk kltn-stage-medr2     stage_medr2     --accelerator cpu
+mk kltn-stage-medqa-mm  stage_medqa_mm  --accelerator cpu   # private only: MedXpertQA forbids sharing
 mk kltn-stage-hulumed-4b stage_hf --accelerator cpu --env HF_REPO=ZJU-AI4H/Hulu-Med-4B \
    --env HF_REVISION=caec06b4421e6ede4a1927155c7c25ffb92f1a5c --env STAGE_NAME=hulumed-4b
 
