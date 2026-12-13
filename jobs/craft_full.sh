@@ -57,7 +57,7 @@ el() { echo $(( ($(date +%s) - T0) / 60 )); }
 done_() { grep -qx "$1" STAGES; }
 mark() { echo "$1" >> STAGES; printf '%s\t%s\tmin=%s\n' "$1" "$(date -u +%FT%TZ)" "$(el)" >> timings.tsv; }
 save() { mkdir -p "$OUT_DIR"; cp STAGES timings.tsv "$OUT_DIR/" 2>/dev/null || true; }
-trap 'save; rm -f "$STATE/data/VQA_RAD_Image_Folder"' EXIT   # do not copy the images into the output
+trap 'save; kill ${HB:-} 2>/dev/null; rm -f "$STATE/data/VQA_RAD_Image_Folder"' EXIT   # do not copy the images into the output
 stop_after() { [[ "${STOP_AFTER:-}" == "$1" ]] && { echo "STOP_AFTER=$1"; exit 0; } || true; }
 log() { echo "[$(date +%H:%M:%S) +$(el)m] $*"; }
 nvidia-smi --query-gpu=name,memory.total --format=csv || true
@@ -65,6 +65,7 @@ log "stages already done: $(tr '\n' ' ' < STAGES)"
 # Heartbeat: every 5 min print the last progress line of every running step's log (tqdm uses \r).
 ( while sleep 300; do for f in logs/*.log; do [ -f "$f" ] && [ $(( $(date +%s) - $(stat -c %Y "$f") )) -lt 300 ] \
     && echo "[hb +$(el)m] $f: $(tail -c 400 "$f" | tr '\r' '\n' | grep -v '^\s*$' | tail -1)"; done; done ) &
+HB=$!
 
 if ! done_ wrong; then
   log "generate_wrong_candidates"
