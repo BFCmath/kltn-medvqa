@@ -19,7 +19,11 @@ LLAVA=$(dirname "$(find /kaggle/input -path '*llava-v1.5-7b*' -name config.json 
 [[ -f "$ENV_TAR" && -d "$COCO" && -f "$LLAVA/config.json" ]]
 [[ -x /tmp/vcd/env/bin/python ]] || tar -C / -xzf "$ENV_TAR"
 PY=/tmp/vcd/env/bin/python
-export HF_HUB_CACHE=/tmp/vcd/hf/hub HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONUNBUFFERED=1
+# transformers 4.31 / its huggingface_hub read TRANSFORMERS_CACHE / HUGGINGFACE_HUB_CACHE, not HF_HUB_CACHE,
+# and the runner sets HF_HOME elsewhere: point all of them at the staged CLIP cache.
+export HF_HOME=/tmp/vcd/hf HF_HUB_CACHE=/tmp/vcd/hf/hub HUGGINGFACE_HUB_CACHE=/tmp/vcd/hf/hub TRANSFORMERS_CACHE=/tmp/vcd/hf/hub
+export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONUNBUFFERED=1
+FAILED=0
 $PY -c "import torch, transformers; print(torch.__version__, transformers.__version__, torch.cuda.device_count())" | tee "$STATE/env.txt"
 
 W=${WORK_DIR:-/tmp}; R=$W/VCD
@@ -39,12 +43,13 @@ run() {  # name, type, seed, then extra flags
        > "$STATE/$n.pope.txt" 2>&1; then
     echo "$n" >> "$STATE/STEPS"; printf '%s\tmin=%s\n' "$n" $(( ($(date +%s) - t) / 60 )) >> "$STATE/timings.tsv"
     tail -6 "$STATE/$n.pope.txt"
-  else echo "$n FAILED"; tail -30 "$STATE/$n.log"; fi
+  else echo "$n FAILED"; tail -30 "$STATE/$n.log"; FAILED=$((FAILED + 1)); fi
   cp "$STATE/STEPS" "$STATE/timings.tsv" "$OUT_DIR/" 2>/dev/null || true
 }
 PAPER=(--use_cd --cd_alpha 1 --cd_beta 0.1 --noise_step 999)
 SCRIPT=(--use_cd --cd_alpha 1 --cd_beta 0.2 --noise_step 500)
 run random_s55_regular random 55
+grep -qx random_s55_regular "$STATE/STEPS" || { echo "first step failed: stopping"; exit 1; }
 run random_s55_vcd     random 55 "${PAPER[@]}"
 run random_s55_vcd_scriptdefaults random 55 "${SCRIPT[@]}"
 for s in 56 57 58 59; do run random_s${s}_regular random $s; run random_s${s}_vcd random $s "${PAPER[@]}"; done
@@ -52,3 +57,4 @@ for type in popular adversarial; do
   for s in 55 56 57 58 59; do run ${type}_s${s}_regular $type $s; run ${type}_s${s}_vcd $type $s "${PAPER[@]}"; done
 done
 echo "done: $(tr '\n' ' ' < "$STATE/STEPS")"
+(( FAILED == 0 )) || { echo "$FAILED steps FAILED"; exit 1; }
