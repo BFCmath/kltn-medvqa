@@ -4,7 +4,7 @@ Reads only local files: the supervisor state files (~/.kltn-kaggle/supervisor*.j
 so refreshing every second costs no Kaggle API calls. The supervisor itself polls Kaggle about
 once a minute, so states can be up to ~1 min behind Kaggle.
 
-  python3 kaggle/ops/status_tui.py            # refresh every 1 s, Ctrl-C to quit
+  python3 kaggle/ops/status_tui.py            # refresh every 1 s in place (copyable), Ctrl-C to quit
   python3 kaggle/ops/status_tui.py -n 5       # every 5 s
   python3 kaggle/ops/status_tui.py --once     # print once (for scripts)
 """
@@ -148,18 +148,25 @@ def main(argv: list[str]) -> int:
     if args.once:
         print(render(args.log_lines))
         return 0
+    # Like `watch`: alternate screen, redraw in place (cursor home + overwrite each line + clear the
+    # rest), never clear the whole screen or scroll, so text stays put and can be selected/copied.
+    out = sys.stdout
     try:
-        sys.stdout.write("\033[?25l")  # hide cursor
+        out.write("\033[?1049h\033[?25l")
+        prev = None
         while True:
-            frame = render(args.log_lines)
-            sys.stdout.write("\033[H\033[2J" + frame + "\n")
-            sys.stdout.flush()
+            rows = shutil.get_terminal_size((120, 40)).lines
+            lines = render(args.log_lines).split("\n")[: rows - 1]
+            if lines != prev:
+                out.write("\033[H" + "".join(l + "\033[K\r\n" for l in lines) + "\033[J")
+                out.flush()
+                prev = lines
             time.sleep(args.interval)
     except KeyboardInterrupt:
         return 0
     finally:
-        sys.stdout.write("\033[?25h" + RESET)
-
+        out.write("\033[?25h" + RESET + "\033[?1049l")
+        out.flush()
 
 if __name__ == "__main__":
     sys.exit(main(sys.argv[1:]))
