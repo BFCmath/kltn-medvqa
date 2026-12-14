@@ -7,7 +7,7 @@ Competitor methods rerun with the authors' own code and settings. Paper numbers 
 |---|---|---|---|---|
 | SPRG | InternVL3.5-8B | MedHEval SLAKE, VQA-RAD | Kaggle T4 | done (Joint setting not run) |
 | HD-AS | Qwen2.5-VL-7B-Instruct | SLAKE, VQA-RAD (yes/no) | Modal L4 (gstar) | done |
-| VCD | LLaVA-1.5-7B | POPE MSCOCO | Kaggle T4 | random done; popular/adversarial seed 55 queued |
+| VCD | LLaVA-1.5-7B | POPE MSCOCO | Kaggle T4 | done |
 | CRAFT | Hulu-Med-4B | VQA-RAD | Modal L4 (both workspaces) | head scan in refine; select/ablate/eval pending |
 
 PCCD and VIPER: no released code, not reproduced.
@@ -49,8 +49,9 @@ pattern on SLAKE. Compare against Table 5/6; report the Table 2/9 gap as a paper
 | random | VCD (paper: beta 0.1, noise 999) | 87.81 ± 0.43 | 87.73 ± 0.40 | 87.26 ± 0.45 | 87.16 ± 0.41 |
 | random | VCD (script defaults: beta 0.2, noise 500), seed 55 | 85.50 | — | 84.01 | — |
 | popular | regular, seed 55 | 81.13 | 81.88 ± 0.48 | 79.27 | 80.06 ± 0.05 |
-| popular | VCD, seed 55 | queued | 85.38 ± 0.38 | queued | 85.06 ± 0.37 |
-| adversarial | regular / VCD, seed 55 | queued | 78.96 / 80.88 | queued | 77.57 / 81.33 |
+| popular | VCD, seed 55 | 84.87 | 85.38 ± 0.38 | 84.58 | 85.06 ± 0.37 |
+| adversarial | regular, seed 55 | 78.67 | 78.96 ± 0.52 | 77.16 | 77.57 ± 0.57 |
+| adversarial | VCD, seed 55 | 80.77 | 80.88 ± 0.33 | 81.19 | 81.33 ± 0.34 |
 
 Popular/adversarial use one seed only (enough to check direction and size, by decision).
 Raw outputs: `outputs/kaggle/kltn-vcd-full/vcd/` (local, gitignored).
