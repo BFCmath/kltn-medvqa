@@ -76,7 +76,8 @@ accuracy 99.79%.
 Reading: the effect reproduces (CFR drops ~37.5 points vs ~30 in the paper; random heads ~3–4 points in both), but
 our head set is larger (13 vs 6) and costs more clean accuracy (−12.7 vs −3.6) and C2W (2.95 vs 0.51). 5 of their 6
 heads are in our 13: (12,8) (19,21) (20,10) (20,11) (21,19); (13,3) is not. Our heads: (24,30) (20,11) (20,29)
-(16,28) (21,19) (19,21) (11,1) (20,2) (14,14) (12,8) (15,1) (20,10) (14,17).
+(16,28) (21,19) (19,21) (11,1) (20,2) (14,14) (12,8) (15,1) (20,10) (14,17). In our coarse pass their heads ranked
+(21,19) 3rd, (20,10) 5th, (20,11) 6th, (19,21) 7th, (12,8) 16th, (13,3) 32nd.
 
 Why the runs differ (same code, different intermediates): their filter kept 391 train / 390 val samples, ours
 475 / 474 (bf16, newer libraries; the filter decides which samples are "both correct"); our layer trace chose
