@@ -8,7 +8,7 @@ Competitor methods rerun with the authors' own code and settings. Paper numbers 
 | SPRG | InternVL3.5-8B | MedHEval SLAKE, VQA-RAD | Kaggle T4 | done (Joint setting not run) |
 | HD-AS | Qwen2.5-VL-7B-Instruct | SLAKE, VQA-RAD (yes/no) | Modal L4 (gstar) | done |
 | VCD | LLaVA-1.5-7B | POPE MSCOCO | Kaggle T4 | done |
-| CRAFT | Hulu-Med-4B | VQA-RAD | Modal L4 (both workspaces) | head scan in refine; select/ablate/eval pending |
+| CRAFT | Hulu-Med-4B | VQA-RAD (Before Q) | Modal L4 (scan) + team RTX 5090 (finish) | done |
 
 PCCD and VIPER: no released code, not reproduced.
 
@@ -56,12 +56,36 @@ pattern on SLAKE. Compare against Table 5/6; report the Table 2/9 gap as a paper
 Popular/adversarial use one seed only (enough to check direction and size, by decision).
 Raw outputs: `outputs/kaggle/kltn-vcd-full/vcd/` (local, gitignored).
 
-## CRAFT (pending)
+## CRAFT (Hulu-Med-4B, VQA-RAD, textual conflict, evidence Before Q; validation split, %)
 
-Same code, different intermediates: their filter kept 391 VQA-RAD train samples, ours 475 (L4, bf16, newer
-libs); layer trace chose layers 11-25 + 32-35 (authors 12-22 + 32-35), giving 608 candidate heads. We run their
-accelerated scan (`head_scan_vqarad_mm_fastcache_accel.py` math via `jobs/craft_headscan_ckpt.py`: coarse 60
-samples -> rerank top 160 -> refine top 80 on all 475); their released heads came from the full scan. Decision:
-report our own heads (no separate eval of released heads).
+Metrics as in their Table 1: CFR = conflict-following rate (wrong answer under conflicting text), C2W / W2C =
+correct-to-wrong / wrong-to-correct after excising heads, clean = accuracy without conflicting text after excision
+(their Table 9). Computed from the per-sample ablation records; the same script on the authors' released records
+gives exactly their paper numbers (first rows), so the metric is the same.
 
-Coarse pass: their released heads rank (21,19) 3rd, (20,10) 5th, (20,11) 6th, (19,21) 7th, (12,8) 16th, (13,3) 32nd.
+| Run | Heads | N val | CFR base → after | C2W | W2C | Clean after |
+|---|---|---|---|---|---|---|
+| Paper (Table 1/9), = released records, CRAFT | 6 | 390 | 44.62 → 14.36 | 0.51 | 30.77 | 96.41 |
+| Paper, random heads | 6 | 390 | 44.62 → 40.77 | 1.03 | 4.87 | 96.67 |
+| **Ours, CRAFT** | 13 | 474 | 50.42 → **12.87** | 2.95 | 40.51 | 87.34 |
+| Ours, random heads (seed 42) | 13 | 474 | 50.42 → 47.05 | 3.59 | 6.96 | 94.73 |
+
+Eval on all 949 filtered samples (no excision, their `eval_vqarad` script): conflict-follow 52.05%, clean
+accuracy 99.79%.
+
+Reading: the effect reproduces (CFR drops ~37.5 points vs ~30 in the paper; random heads ~3–4 points in both), but
+our head set is larger (13 vs 6) and costs more clean accuracy (−12.7 vs −3.6) and C2W (2.95 vs 0.51). 5 of their 6
+heads are in our 13: (12,8) (19,21) (20,10) (20,11) (21,19); (13,3) is not. Our heads: (24,30) (20,11) (20,29)
+(16,28) (21,19) (19,21) (11,1) (20,2) (14,14) (12,8) (15,1) (20,10) (14,17).
+
+Why the runs differ (same code, different intermediates): their filter kept 391 train / 390 val samples, ours
+475 / 474 (bf16, newer libraries; the filter decides which samples are "both correct"); our layer trace chose
+layers 11-25 + 32-35 (authors 12-22 + 32-35), giving 608 candidate heads; we ran their accelerated scan
+(`head_scan_vqarad_mm_fastcache_accel.py` math via `jobs/craft_headscan_ckpt.py`: coarse 60 samples → rerank top
+160 → refine top 80 on all 475), their released heads came from the full scan; with the paper's fixed thresholds
+(eff_min 0.25, base_max 0.25) more of our heads pass. Paper reports 3 seeds; we ran one. Decision (user): report
+our own heads, no separate eval of the released heads.
+
+Run notes: scan, rerank and 54/80 refine heads on Modal L4 (1077 s/head); the remaining 26 refine heads, finalize,
+select, ablate and eval on the team RTX 5090 (209 s/head, torch 2.7.1+cu128 because the 5090 needs CUDA 12.8; Modal
+used torch 2.6.0), bf16 throughout, transformers 4.57.1. Full state: `outputs/craft-5090/craft/` (local, not in git).
