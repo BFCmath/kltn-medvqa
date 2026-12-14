@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+REPO_ROOT="$(cd "$SCRIPT_DIR/../../../.." && pwd)"
+KLTN_ROOT="$(cd "$REPO_ROOT/.." && pwd)"
+PY="$KLTN_ROOT/tools/colab-venv/bin/python"
+TOOL="$REPO_ROOT/tools/colab_cycle.py"
+
+if [[ ! -x "$PY" ]]; then
+  echo "Error: Python venv not found at $PY" >&2
+  exit 1
+fi
+
+exec "$PY" "$TOOL" "$@"
