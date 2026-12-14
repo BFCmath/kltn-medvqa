@@ -49,6 +49,7 @@ ln -sfn "$LLAVA" checkpoints/llava-v1.5-7b; ln -sfn "$COCO" data/coco/val2014
 run() {  # name, type, seed, then extra flags
   local n=$1 type=$2 seed=$3; shift 3
   grep -qx "$n" "$STATE/STEPS" && { echo "skip $n"; return 0; }
+  [[ -z "${VCD_STEPS:-}" || " $VCD_STEPS " == *" $n "* ]] || { echo "not in VCD_STEPS: $n"; return 0; }
   echo "[$(date +%H:%M:%S)] $n"; local t=$(date +%s)
   if $PY ./eval/object_hallucination_vqa_llava.py --model-path ./checkpoints/llava-v1.5-7b \
        --question-file ./data/POPE/coco/coco_pope_${type}.json --image-folder ./data/coco/val2014 \
@@ -63,12 +64,12 @@ run() {  # name, type, seed, then extra flags
 PAPER=(--use_cd --cd_alpha 1 --cd_beta 0.1 --noise_step 999)
 SCRIPT=(--use_cd --cd_alpha 1 --cd_beta 0.2 --noise_step 500)
 run random_s55_regular random 55
-grep -qx random_s55_regular "$STATE/STEPS" || { echo "first step failed: stopping"; exit 1; }
+[[ -n "${VCD_STEPS:-}" ]] || grep -qx random_s55_regular "$STATE/STEPS" || { echo "first step failed: stopping"; exit 1; }
 run random_s55_vcd     random 55 "${PAPER[@]}"
 run random_s55_vcd_scriptdefaults random 55 "${SCRIPT[@]}"
 for s in 56 57 58 59; do run random_s${s}_regular random $s; run random_s${s}_vcd random $s "${PAPER[@]}"; done
 for type in popular adversarial; do
-  for s in 55 56 57 58 59; do run ${type}_s${s}_regular $type $s; run ${type}_s${s}_vcd $type $s "${PAPER[@]}"; done
+  for s in ${VCD_EXTRA_SEEDS:-55}; do run ${type}_s${s}_regular $type $s; run ${type}_s${s}_vcd $type $s "${PAPER[@]}"; done
 done
 echo "done: $(tr '\n' ' ' < "$STATE/STEPS")"
 (( FAILED == 0 )) || { echo "$FAILED steps FAILED"; exit 1; }
