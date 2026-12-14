@@ -27,27 +27,28 @@ ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)
 T0=$(date +%s)
 DEADLINE_MIN=${DEADLINE_MIN:-690}
 DT=${CRAFT_DTYPE:-fp16}   # head scan + ablation dtype: theirs is bf16; T4 has no native bf16, L4 (Modal) does
-MODEL=$(dirname "$(find /kaggle/input -path '*hulumed-4b*' -name config.json | head -1)")
-SRC=$(dirname "$(find /kaggle/input -name vqa_rad_closed_all.csv | head -1)")
+KIN=${KAGGLE_INPUT:-/kaggle/input}   # input root (override off Kaggle/Modal)
+MODEL=$(dirname "$(find $KIN -path '*hulumed-4b*' -name config.json | head -1)")
+SRC=$(dirname "$(find $KIN -name vqa_rad_closed_all.csv | head -1)")
 [[ -f "$MODEL/config.json" && -f "$SRC/vqa_rad_closed_all.csv" && -d "$SRC/VQA_RAD_Image_Folder" ]]
 export HF_HUB_OFFLINE=1 TRANSFORMERS_OFFLINE=1 PYTHONUNBUFFERED=1
 python -c 'import cv2, decord, ffmpeg, imageio, openpyxl' 2>/dev/null \
   || python -m pip install -q opencv-python-headless decord ffmpeg-python imageio openpyxl
 
-STATE=/kaggle/working/craft
+STATE=${CRAFT_STATE:-/kaggle/working/craft}
 R=result_train_hulumed4b_before_question
 SCAN="$R/headscan_vqarad_mm_hulumed4b_before_question"
 mkdir -p "$STATE"
 # Restore the newest earlier state (a mounted output of an earlier session), then add their code on top.
 # Earlier state: a mounted dataset version (phandai/kltn-craft-state) or a session output; STAGES next to CRAFT_COMMIT.
-prev=$(find /kaggle/input -name STAGES -type f 2>/dev/null | while read -r f; do [[ -f $(dirname "$f")/CRAFT_COMMIT ]] && echo "$f"; done | head -1 || true)
+prev=$(find $KIN -name STAGES -type f 2>/dev/null | while read -r f; do [[ -f $(dirname "$f")/CRAFT_COMMIT ]] && echo "$f"; done | head -1 || true)
 if [[ -n "$prev" && ! -f "$STATE/STAGES" ]]; then
   echo "restoring state from $(dirname "$prev"): $(tr '\n' ' ' < "$prev")"; cp -r "$(dirname "$prev")/." "$STATE/"; chmod -R u+w "$STATE"
 fi
 H="$ROOT/third_party/CRAFT/VQA_RAD/Hulu-med"
 for f in "$H"/*.py "$ROOT/third_party/CRAFT/VQA_RAD/text_conflict/generate_wrong_candidates.py"; do cp "$f" "$STATE/"; done
 cp -r "$H/$R" "$STATE/released_$R" 2>/dev/null || true      # the authors' released results, for comparison
-git -C "$ROOT/third_party/CRAFT" rev-parse HEAD > "$STATE/CRAFT_COMMIT"
+git -C "$ROOT/third_party/CRAFT" rev-parse HEAD > "$STATE/CRAFT_COMMIT" 2>/dev/null || echo "${CRAFT_COMMIT_ID:?no git checkout of CRAFT}" > "$STATE/CRAFT_COMMIT"
 cd "$STATE"
 mkdir -p data "$SCAN/layers" logs
 rm -rf data/VQA_RAD_Image_Folder && ln -s "$SRC/VQA_RAD_Image_Folder" data/VQA_RAD_Image_Folder
@@ -294,7 +295,7 @@ ablate() {  # $1 = split (train|val), $2 = gpu, $3 = "random" or ""
 if ! done_ ablate; then
   log "ablate_head.sh (val, selected) || ablate_head_random.sh (val, random)"
   rc=0; ablate val 0 "" || rc=1; ablate val 1 random || rc=1
-  tail -3 logs/ablate_selected_heads_all_hulumed4b_val.log logs/ablate_selected_heads_all_hulumed4b_val_random.log
+  tail -n 3 logs/ablate_selected_heads_all_hulumed4b_val.log logs/ablate_selected_heads_all_hulumed4b_val_random.log
   (( rc == 0 )) && mark ablate
 fi
 
