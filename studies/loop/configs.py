@@ -152,3 +152,18 @@ def focus6(L):
     c["loop1+hide8"] = {"loops": [(1, 1, 2)], "heads": hd}
     c["span1-2_text"] = {"loops": [(1, 2, 2)], "pos": "text"}
     return c
+
+
+def focus7(L):
+    """Model-agnostic transfer set (LLaVA): text-only early loops, dev-picked loops, exits for the gate."""
+    c = {"base": {}}
+    for l in range(0, 5):
+        c[f"loop{l}_text"] = {"loops": [(l, l, 2)], "pos": "text"}
+    c["span0-1_text"] = {"loops": [(0, 1, 2)], "pos": "text"}
+    c["span1-2_text"] = {"loops": [(1, 2, 2)], "pos": "text"}
+    c["loop3"] = {"loops": [(3, 3, 2)]}
+    c["loop0"] = {"loops": [(0, 0, 2)]}
+    c["skip26"] = {"skip": [26]}
+    for k in (L - 12, L - 8, L - 6, L - 4, L - 2):
+        c[f"exit{k}"] = {"skip": list(range(k, L))}
+    return c

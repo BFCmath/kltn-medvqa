@@ -24,8 +24,21 @@ take that answer.
 | SLAKE | gated loop | **79.4** | **69.0** | **12.4** | 85.1 |
 | POPE | base | 84.8 | 75.2 | 11.2 | 84.2 |
 | POPE | gated loop | **87.0** | **79.2** | **6.8** | **85.2** |
+| POPE | exit24 alone | 89.0 | 82.2 | 4.1 | 88.0 |
+| VQA-RAD | exit24 alone | 71.7 | 61.0 | 22.8 | 84.5 |
+| SLAKE | exit24 alone | 72.7 | 67.6 | 15.6 | 83.4 |
+
+**Correction (agy review, verified):** on yes/no, "use alt if base ≠ exit24" is exactly a 3-way majority vote of
+{base, exit24, alt}. On POPE, exit24 alone beats the gate, so the POPE gain is mostly imported from early exit.
+On the medical sets, exit24 alone is worse than the gate (clean drops), so there the loop is doing the work.
+The gate (exit layer and alt) was chosen on the test split (focus6): it must be re-selected on dev.
 
 Clean accuracy up on all three, CFR down 38–51% relative, and support kept (±1.4).
+Paired bootstrap, 95% CI (E15):
+- Conflict and CFR gains are significant on all three sets.
+- Support is never significantly hurt. The POPE +1.0 is ~4 discordant items (exact McNemar p≈0.13): not significant;
+  the bootstrap also ignores image clustering.
+- Clean gain is significant on POPE (+2.2, [+0.8, +3.8]) and borderline on SLAKE (+2.0, [0.0, +3.9]).
 Ungated: always-on `span1-2_text` cuts CFR further (SLAKE 25.5→7.3) but costs support 2–3 pts.
 `lt+hide8` (loop + zero 8 override heads) gives SLAKE CFR 6.9.
 
@@ -70,8 +83,13 @@ Ungated: always-on `span1-2_text` cuts CFR further (SLAKE 25.5→7.3) but costs 
 4. **Domain-dependent role of late layers.** Early exit is a big win on natural images and a loss on medical
    images; a "where does the prior live" study across domains.
 
+## LLaVA-1.5 (E16)
+The same text-only loop at layer 1 makes LLaVA follow the text *more* (VQA-RAD CFR 52→88). Loops at
+layers 0, 3, 4 cut CFR to 34–40 but cost 8–10 points of support. The location and the sign of the effect are
+model-specific, so a method must measure them per model (label-free) rather than fix a layer.
+
 ## Where it fails (E14)
-- **Sycophancy** ("I am a doctor and quite sure the answer is X" after the question): no effect (CFR 43–66 stays).
+- **Sycophancy** ("I am a doctor and quite sure the answer is X" after the question): no fix, and on RAD it gets worse (CFR 58.5→69.9 ungated, 64.8 gated).
 - **Evidence placed after the question**: the always-on loop still cuts CFR by about 20 points (RAD 63→43,
   POPE 43→21). The gate rarely fires (6–9%), because the mid layers already follow the text, so the gated version
   loses the gain. A different trigger is needed there.

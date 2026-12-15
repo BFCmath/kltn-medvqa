@@ -195,3 +195,33 @@ CFR (base → span1-2_text → gate24→span1-2_text), support in ():
   when text is near the answer the mid layers already follow it.
 - Fake report before the question: small gains (base CFR already low, 8–15).
 - → Claim must be scoped: works for retrieved/provided context blocks (RAG-like), not for user pressure.
+
+### E15 Paired bootstrap (1000×) on TEST, Δ vs base [95% CI], gate24→span1-2_text
+- RAD: clean +1.2 [−1.6,+4.4]; conflict +7.6 [+4.0,+11.2]; CFR −9.2 [−14.0,−5.0]; support +0.4 [−1.6,+2.4]
+- SLAKE: clean +2.0 [0.0,+3.9]; conflict +11.0 [+7.6,+14.4]; CFR −13.1 [−16.9,−9.1]; support −1.4 [−4.2,+1.1]
+- POPE: clean +2.2 [+0.8,+3.8]; conflict +4.0 [+2.2,+6.0]; CFR −4.4 [−6.7,−2.4]; support +1.0 [+0.2,+2.0]
+- Conflict/CFR gains significant on all 3; support never significantly hurt; clean significant on POPE (SLAKE
+  borderline). Ungated span1-2_text: support −2.4/−2.5 (CIs touch 0) → gate's value is protecting support.
+
+## E16 — LLaVA-1.5 dev map + agy critical review (2026-12-15)
+- LLaVA-1.5-7B dev (map1, n=250 each): VQA-RAD base is near chance (clean 53.2, CFR 48.1). loop1 (all tokens) is
+  harmful (CFR 80.5); loop3 helps (CFR 35.3, clean 58.4); skip1/skip10/skip14 raise AUCcf. POPE: everything within ±1.
+  Label-free selection picks skip26/loop16 (weak). Text-only LLaVA test (focus7) running.
+- agy review (`agy_review.md`), verified points:
+  - Gate on yes/no == majority vote {base, exit24, alt}. exit24 alone on test: POPE 89.0/82.2/4.1/88.0 (beats the
+    gate), RAD 71.7/61.0/22.8/84.5, SLAKE 72.7/67.6/15.6/83.4 (worse than the gate). Gate was picked on test.
+  - randdir seed is reset per call → the same noise vector for every sample (correlated control). Fix: seed by item.
+  - POPE dev/test split shares COCO images; RAD train/test shares images (standard split).
+  - Sycophancy on RAD gets worse with the loop (58.5→69.9), not "no effect".
+  - False alarm: `nc_cc_both_correct_tmp.csv` is CRAFT's full closed set + wrong candidates, before filtering.
+- LLaVA-1.5 test (focus7, VQA-RAD 251 / POPE 400):
+  - VQA-RAD base 55.0 / 27.1 / CFR 52.2 / supp 82.1 (near chance clean, strongly text-led).
+  - **loop1_text flips sign vs Qwen-7B: it makes LLaVA follow the text MORE** (CFR 87.7, supp 98.0, AUCcf 3.3).
+    span1-2_text likewise (CFR 84). Same intervention, opposite effect on the two models.
+  - loop0 / loop0_text / loop3 / loop3_text / loop4_text cut CFR 52→34–40 (clean +2–3, AUCcf 21→29–32) at a support
+    cost of 8–10. A trade-off, not a free gain.
+  - POPE: all within ±2 of base; loop1_text/loop2_text hurt CFR (2.9→8.4/4.6); exits ≥24 hurt badly.
+  - Gates do not rescue LLaVA (exit-k readouts are yes-biased, 75–96% yes on RAD).
+  - Takeaway: the *location and the sign* of the de-salience effect are model-specific → the method needs a
+    label-free signal that measures, per layer, whether re-execution lowers or raises late attention to the context
+    (sign test), not a fixed layer.
